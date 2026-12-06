@@ -116,7 +116,7 @@ cargo test --release
 
 ## Mods made for it
 
-[larp-phone-web](../larp-phone-web) builds two mods that the Mods tab manages:
+[larp-phone-mod](https://github.com/aaddrruuss/larp-phone-mod) builds two mods that the Mods tab manages:
 
 - `larp_phone_web.dll`: YouTube and a web browser on the in-game phone.
 - `larp_tv.dll`: live TV channels on the in-game TVs.
