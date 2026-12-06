@@ -38,7 +38,7 @@ The launcher is a drop-in for larp's `series-x.cmd` / `series-s.cmd`. It uses th
 
 ### Steps
 
-1. **Download** `LARP Launcher.exe` from the Releases page, or build it (see [Building](#building)).
+1. **Download** `LARP-Launcher-v1.0.0.zip` from the [Releases](https://github.com/aaddrruuss/larp-launcher/releases) page and extract `LARP Launcher.exe` from it, or build it yourself (see [Building](#building)).
 2. **Put it in your `Larp\` folder**, beside `configure.cmd` and `series-x.cmd`. Not inside `bin\` (it also works from there, but the top folder is the intended place):
 
    ```
