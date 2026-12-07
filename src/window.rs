@@ -4,6 +4,7 @@
 //! options: Play hub, Settings (Display, Upscaling, Engine, Game & Cache and
 //! an Advanced page with every key of larp's settings.ini), and Save Profiles.
 
+use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
@@ -490,6 +491,9 @@ struct State {
     profiles: Vec<ProfileInfo>,
     /// settings.ini's keys with their names and values (Advanced page).
     ini_keys: Vec<IniKey>,
+    /// The game's own value of each settings.ini key, as larp read it at the
+    /// last start: Series X's, then Series S's (`title-defaults-*.ini`).
+    title_defaults: [BTreeMap<String, String>; 2],
     adv_scroll: usize,
     hot_adv_row: Option<usize>,
     selected_adv: Option<usize>,
@@ -548,6 +552,15 @@ fn aspect_label(w: u32, h: u32) -> &'static str {
         "Ultrawide"
     } else {
         "Custom"
+    }
+}
+
+/// How a settings.ini value of `key` reads: `default` with the game's own
+/// value when larp has recorded it for the chosen console.
+fn pretty_ini(s: &State, key: &str, v: &str) -> String {
+    match s.title_defaults[usize::from(s.choices.series_s)].get(key) {
+        Some(game) if v == "default" => format!("Default ({})", pretty(game)),
+        _ => pretty(v),
     }
 }
 
@@ -659,7 +672,7 @@ fn values_for(what: What, s: &State) -> (Vec<String>, usize) {
             let key = if what == What::Sharpen { KEY_SHARPEN } else { KEY_TEXTURES };
             let vals = ini_values(&s.ini_keys, c, key);
             let at = vals.iter().position(|v| v == c.get(key));
-            with_custom(vals.iter().map(|v| pretty(v)).collect(), at, c.get(key))
+            with_custom(vals.iter().map(|v| pretty_ini(s, key, v)).collect(), at, c.get(key))
         }
         What::RayTracing => {
             let names = RT_PRESETS.iter().map(|p| p.0.to_owned()).collect();
@@ -927,7 +940,7 @@ fn adv_dropdown(s: &State, idx: usize) -> Option<OpenDropdown> {
     let selected = values.iter().position(|v| *v == now).unwrap_or(0);
     let vis = idx.saturating_sub(s.adv_scroll);
     let r = adv_row_rect(vis);
-    let items = values.iter().map(|v| pretty(v)).collect();
+    let items = values.iter().map(|v| pretty_ini(s, &k.key, v)).collect();
     popup(What::AdvRow, Some(idx), [r[0] + r[2] - 240, r[1], 240, r[3]], items, selected)
 }
 
@@ -1649,7 +1662,7 @@ fn draw_settings_help(c: &Canvas, s: &State, active_idx: Option<usize>) {
         if let Some(k) = idx.and_then(|i| s.ini_keys.get(i)) {
             let help = if k.help.is_empty() { "No description in settings.ini." } else { k.help.as_str() };
             let now = s.choices.get(&k.key);
-            draw_help_block(c, &k.label, help, ("KEY", format!("{} = {now}", k.key), if now == "default" { DIM } else { GOOD }));
+            draw_help_block(c, &k.label, help, ("KEY", format!("{} = {}", k.key, pretty_ini(s, &k.key, now)), if now == "default" { DIM } else { GOOD }));
         } else {
             draw_help_block(
                 c,
@@ -1745,7 +1758,7 @@ fn draw_advanced(c: &Canvas, s: &State) {
             if hot { PANEL_HOVER_ARGB } else { INPUT_BG_ARGB },
             if open { 0xff00_0000 | ACCENT } else if hot { BORDER_HOT_ARGB } else { BORDER_CRISP_ARGB },
         );
-        c.text(&pretty(now), [bx[0] + 10, bx[1], bx[2] - 32, bx[3]], 12, 600, if now == "default" { SUBTEXT } else { ACCENT }, LINE);
+        c.text(&pretty_ini(s, &k.key, now), [bx[0] + 10, bx[1], bx[2] - 32, bx[3]], 12, 600, if now == "default" { SUBTEXT } else { ACCENT }, LINE);
         c.text(if open { "\u{25b4}" } else { "\u{25be}" }, [bx[0] + bx[2] - 24, bx[1], 18, bx[3]], 12, 700, if hot { ACCENT } else { DIM }, LINE | DT_CENTER);
     }
     if s.ini_keys.len() > ADV_ROWS {
@@ -2955,6 +2968,7 @@ fn refresh_ini(window: HWND) {
     let keys = crate::settings_ini().map(|p| crate::ini::read(&p).0).unwrap_or_default();
     with(|s| {
         s.ini_keys = keys;
+        s.title_defaults = crate::title_defaults();
         s.adv_scroll = s.adv_scroll.min(s.ini_keys.len().saturating_sub(ADV_ROWS));
         s.dittosr = crate::has_dittosr();
     });
@@ -3901,6 +3915,7 @@ pub(crate) fn run() -> Result<()> {
         title_data_dir,
         profiles,
         ini_keys,
+        title_defaults: crate::title_defaults(),
         adv_scroll: 0,
         hot_adv_row: None,
         selected_adv: None,

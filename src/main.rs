@@ -149,6 +149,20 @@ fn settings_ini() -> Option<PathBuf> {
     title_data_dir().map(|d| d.join("settings.ini")).filter(|p| p.is_file())
 }
 
+/// The game's own value of each settings.ini key, Series X's then Series
+/// S's, from the `title-defaults-<console>.ini` larp writes beside
+/// settings.ini at each start (empty for a console not started yet, or a
+/// larp that does not write them).
+fn title_defaults() -> [BTreeMap<String, String>; 2] {
+    let one = |console: &str| {
+        title_data_dir()
+            .and_then(|d| std::fs::read_to_string(d.join(format!("title-defaults-{console}.ini"))).ok())
+            .map(|t| ini::simple(&t))
+            .unwrap_or_default()
+    };
+    [one("series-x"), one("series-s")]
+}
+
 /// When settings.ini was last read or written by us (to see the F10 menu's
 /// or Notepad's changes when the window comes back to the front).
 static INI_SEEN: Mutex<Option<std::time::SystemTime>> = Mutex::new(None);
