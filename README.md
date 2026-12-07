@@ -34,11 +34,12 @@ The launcher is a drop-in for larp's `series-x.cmd` / `series-s.cmd`. It uses th
 - Windows 10 or 11 (x64).
 - A working larp package: the full `Larp\` folder (with `configure.cmd`, `series-x.cmd`, `options.ini` and `bin\`), not just `larp.exe`. See larp's [setup guide](https://github.com/gamingwithhomie/larp/blob/main/docs/setup-and-quickstart.md).
 - Your own unpacked copy of the game (the folder with `game_scarlett_master.exe`).
+- Tested with larp **v1.1.6-amd** and **v1.2.4-amd** ([LarpCity](https://github.com/larpcity/larp)).
 - Nothing to install and no administrator rights. The phone and TV mods also need the Microsoft Edge WebView2 Runtime, which Windows 11 already has.
 
 ### Steps
 
-1. **Download** `LARP-Launcher-v1.0.0.zip` from the [Releases](https://github.com/aaddrruuss/larp-launcher/releases) page and extract `LARP Launcher.exe` from it, or build it yourself (see [Building](#building)).
+1. **Download** the `LARP-Launcher-vX.Y.Z.zip` of the latest release from the [Releases](https://github.com/aaddrruuss/larp-launcher/releases) page and extract `LARP Launcher.exe` from it, or build it yourself (see [Building](#building)).
 2. **Put it in your `Larp\` folder**, beside `configure.cmd` and `series-x.cmd`. Not inside `bin\` (it also works from there, but the top folder is the intended place):
 
    ```
@@ -64,7 +65,7 @@ The launcher is a drop-in for larp's `series-x.cmd` / `series-s.cmd`. It uses th
 |---|---|---|
 | Saves | `data\7952987A\saves` | Used as they are. They become the **Default** profile in the *Profiles* tab. |
 | Shader and pipeline caches | `cache\` | Reused: no rebuild on the first start. |
-| `options.ini` (`frame_rate`, `stream_budget`) | `Larp\` | Read and written by the launcher. `series-x.cmd` keeps working with it. |
+| `options.ini` (`frame_rate`, `stream_budget`, `fsr_fg_version`) | `Larp\` | Read and written by the launcher, which passes them to larp as `launch.ps1` does. `series-x.cmd` keeps working with it. |
 | `settings.ini` (the F10 menu) | `data\` | Shown and edited in *Settings → Advanced (.ini)*. |
 | `controls.ini`, `mods\`, `mfg\`, `bin\dlss\`, `bin\fsr\` | as before | Used as before. |
 

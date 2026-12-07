@@ -13,7 +13,7 @@ LARP_DLSS_PRESET=K
 - ★ = the launcher already sets this one from a switch or a list. Use the switch unless you need a value it does not offer.
 - 🔧 = diagnostics: for bug hunting, not for playing. Many cost performance or fill the disk, and some work only in a *diagnostics* build of larp.
 
-The list was gathered from larp's source (build for game 1.0.2.1) and its `docs/environment-variables.md`. A newer larp may add, rename or drop variables: if one seems to do nothing, check the log in `logs\`.
+The list was gathered from larp's source (v1.1.6-amd, updated for v1.2.4-amd; game build 1.0.2.1) and its `docs/environment-variables.md`. A newer larp may add, rename or drop variables: if one seems to do nothing, check the log in `logs\`.
 
 ---
 
@@ -76,12 +76,15 @@ The list was gathered from larp's source (build for game 1.0.2.1) and its `docs/
 | `LARP_FRAME_GENERATOR` | `dlss`, `fsr`, `mvfg`, `ditto` | from `settings.ini` | Which frame generator. `dlss` needs an RTX 40+ (or MFG Unlocker on RTX 30). `fsr` / `mvfg` / `ditto` run on any GPU. |
 | `LARP_FG_HUDLESS` | `0` to turn off | on | Generates frames from the picture **without** the HUD, then puts the HUD back. `0` only if that capture misbehaves. |
 | `LARP_FG_PACE_MADE` | `0` to turn off | on | Paces shown frames from when the first generated frame is ready. Fixes uneven frame times. `0` restores the old timing. |
+| `LARP_FSR_FG_VERSION` | `default`, or a version (`3.1`, `4.0`, `3.1.6`) | newest | Pins the FSR frame generation version, if the card offers it. Also `fsr_fg_version` in `options.ini` (the launcher passes it). larp v1.2.3-amd.2+. |
 | `LARP_FG_BACKEND` | `ngx`, `streamline` | `ngx` | Backend for DLSS frame generation. `streamline` loads NVIDIA Streamline (needs its DLLs). |
 | `LARP_STREAMLINE_DIR` | folder | `streamline\`, `dlss\` or `LARP_DLSS_PATH` | Folder with `sl.interposer.dll`. Streamline only. |
 | `LARP_STREAMLINE_VERIFY` | `0` to skip | on | Checks Streamline's signature before loading it. Streamline only. |
 | `LARP_STREAMLINE_LOG` | folder | unset | Streamline's verbose log, written there. Streamline only. |
 | `LARP_SL_BUFFERS` | `2` … `8` | `4` | Swap chain back buffers while Streamline owns it. Streamline only. |
 | `LARP_REFLEX` | `off`, `on`, `boost` | from `settings.ini` | NVIDIA Reflex low latency. NVIDIA only. |
+| `LARP_ANTILAG2` | `0`, `1` | `0` | AMD Radeon Anti-Lag 2 (lower input latency). Also `antilag2` in F10. AMD builds, larp v1.1.11-amd+. |
+| `LARP_EVEN_PACING` | `0`, `1` | `0` | Frames start at least one frame interval apart and never rush to catch up: steadier frame times, at the cost of the odd dropped frame. larp v1.2.3-amd+. |
 | `LARP_MFG_UNLOCKER` | `0`, `1` | `0` | Loads MFG Unlocker (`mfg\winmm.dll`) before D3D12 starts, for DLSS frame generation on RTX 30. |
 | `LARP_MFG_UNLOCKER_DLL` | path | `mfg\winmm.dll` | Explicit path to MFG Unlocker's DLL. |
 
@@ -148,13 +151,14 @@ The list was gathered from larp's source (build for game 1.0.2.1) and its `docs/
 | Variable | Values | Default | What it does |
 |---|---|---|---|
 | `LARP_XMA_PRIORITY` | `-2` … `2` | above normal | Thread priority of the audio decoder. Raise it if audio stutters under load; `0` keeps it out of the way on many-core CPUs. |
+| `LARP_AUDIO_LOCK` | `0`, `1` | `0` | Keeps the game's audio memory in RAM (at most 1 GiB) so long sessions do not crackle when Windows pages it out. |
 | `LARP_VOICE_LOG` 🔧 | milliseconds | off | Logs every active audio voice at that interval. |
 
 ## 10. CPU, threads & streaming
 
 | Variable | Values | Default | What it does |
 |---|---|---|---|
-| `LARP_CORES` | `fast`, `title`, `free` | `fast` | Where the game's threads run. `fast`: on the fastest cores (good for X3D and hybrid CPUs). `title`: the game's own placement. `free`: no binding, Windows decides. |
+| `LARP_CORES` | `fast`, `ccd`, `title`, `free` | `fast` | Where the game's threads run. `fast`: on the fastest cores (good for X3D and hybrid CPUs). `ccd` (AMD builds, v1.2.3-amd+): on one CCD of a two-CCD Ryzen (e.g. 7950X3D); no effect on one-CCD CPUs such as the 7800X3D. `title`: the game's own placement. `free`: no binding, Windows decides. |
 | `LARP_SUBRENDER_WORKERS` | number | game's own | Game render-recording threads, above what the game ships with (up to your core count). Can help on CPUs with many cores. |
 | `LARP_DSTORAGE_WORKERS` | `1` … `64` | logical cores | DirectStorage decompression threads. |
 | `LARP_DSTORAGE_STAGING_MB` | `16` … `512` | `32` | DirectStorage staging buffer, in MiB. Raise it for fast NVMe drives. |
@@ -175,6 +179,8 @@ The list was gathered from larp's source (build for game 1.0.2.1) and its `docs/
 | `LARP_DEFER_CACHED_COMPUTE` | `1` | off | Loads cached compute pipelines only when first used. Faster start, less RAM, maybe brief hitches. |
 | `LARP_LEAVE_OUT` | `hash1,hash2` | unset | 16-hex-digit shader hashes whose pipelines are skipped. To dodge a shader that crashes. |
 | `LARP_SKIP_PIPELINES` | hash list | unset | Pipelines using these shaders are skipped. |
+| `LARP_PIPELINE_CACHE_DIR` | folder | `cache\pipelines` | Keeps compiled pipelines in another folder (e.g. a faster drive). Also `pipeline_cache_dir` in `settings.ini`. |
+| `LARP_COMPILER_GUARD` | `0` to turn off | on | Survives crashes of AMD's shader compiler (`amdxc64.dll`) on a pipeline worker: the bad pipeline is noted in `warm-bad.txt` and skipped instead of closing the game. |
 
 ## 12. GPU memory & compatibility
 
@@ -193,6 +199,9 @@ The list was gathered from larp's source (build for game 1.0.2.1) and its `docs/
 | `LARP_MESH_EDGE_FLAGS` | `1` | off | Reads mesh shader edge flags the way the console does. For missing-triangle bugs. |
 | `LARP_BCPACK_OLD_BC7` | `1` | off | Old BC7 texture decoding, to compare against. Off matches the console. |
 | `LARP_HOST_WAVE` | `32`, `64` | the GPU's | Wave width larp translates shaders for. |
+| `LARP_HEAP_FIRST_LANE` | `0`, `1` | `1` on AMD under Windows | Shader translation fix for `0x887A0006` crashes on RDNA 2/3/4 (view-heap index miscompiled by the AMD driver). Part of the cache key. |
+| `LARP_NO_LIVE_QUADS` | `0`, `1`, or shader hashes | on for AMD under Windows | Shader translation fix for rainbow glass / glow on AMD. Part of the cache key. |
+| `LARP_ALLOW_NO_RT` | set | off | Starts even on a GPU without DXR 1.1 ray tracing (RX 5000, many integrated GPUs). Lighting is then wrong; unsupported. |
 
 ## 13. Engine optimizations
 

@@ -176,6 +176,17 @@ fn read(name: &str) -> String {
     home().ok().and_then(|h| std::fs::read_to_string(h.join(name)).ok()).unwrap_or_default()
 }
 
+/// `options.ini` fsr_fg_version, when it pins a version: `default` (or
+/// unset) none; else a version such as `3.1` or `3.1.6`, as `launch.ps1`
+/// checks it (anything else is ignored, where the script would stop).
+fn fsr_fg_version(options: &BTreeMap<String, String>) -> Option<String> {
+    let v = options.get("fsr_fg_version")?.trim();
+    let parts: Vec<&str> = v.split('.').collect();
+    let ok = (1..=3).contains(&parts.len())
+        && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    (ok && !v.eq_ignore_ascii_case("default")).then(|| v.to_owned())
+}
+
 /// Whether DittoSR (its folder beside larp.exe) is installed.
 fn has_dittosr() -> bool {
     bin().join("dittosr").join("amd_fidelityfx_dx12.dll").is_file()
@@ -247,6 +258,10 @@ fn job_env(job: Job, c: &Choices, home: &Path) -> BTreeMap<String, String> {
     env.insert("LARP_DATA_DIR".into(), path(home.join("data")));
     env.insert("LARP_DLSS_PATH".into(), path(bin.join("dlss")));
     env.insert("LARP_FSR_PATH".into(), path(bin.join("fsr")));
+    // options.ini fsr_fg_version (larp v1.2.3-amd.2+): as launch.ps1 passes it.
+    if let Some(v) = fsr_fg_version(&ini::simple(&read("options.ini"))) {
+        env.insert("LARP_FSR_FG_VERSION".into(), v);
+    }
     env.extend(c.settings());
     if job == Job::Preload {
         env.insert("LARP_PRELOAD".into(), "1".into());
@@ -439,7 +454,10 @@ fn keep(c: &Choices) -> Result<Option<String>> {
     if options.is_file() {
         ini::write(&options, &wanted)?;
     } else {
-        std::fs::write(&options, format!("frame_rate = {}\r\nstream_budget = {}\r\n", c.cap, c.stream_budget))?;
+        std::fs::write(
+            &options,
+            format!("frame_rate = {}\r\nstream_budget = {}\r\nfsr_fg_version = default\r\n", c.cap, c.stream_budget),
+        )?;
     }
     if let Some(path) = settings_ini() {
         ini::write(&path, &c.ini)?;
@@ -599,6 +617,18 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fsr_fg_version_as_launch_ps1_reads_it() {
+        let opt = |v: &str| std::collections::BTreeMap::from([("fsr_fg_version".to_owned(), v.to_owned())]);
+        assert_eq!(super::fsr_fg_version(&Default::default()), None);
+        assert_eq!(super::fsr_fg_version(&opt("default")), None);
+        assert_eq!(super::fsr_fg_version(&opt("3.1")).as_deref(), Some("3.1"));
+        assert_eq!(super::fsr_fg_version(&opt(" 3.1.6 ")).as_deref(), Some("3.1.6"));
+        assert_eq!(super::fsr_fg_version(&opt("4")).as_deref(), Some("4"));
+        assert_eq!(super::fsr_fg_version(&opt("3.x")), None);
+        assert_eq!(super::fsr_fg_version(&opt("1.2.3.4")), None);
+    }
+
     use super::*;
 
     /// `LARP_TEST_INI`: a copy of a real settings.ini.
