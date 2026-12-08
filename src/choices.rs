@@ -17,7 +17,9 @@ pub const TIERS: [(&str, &str, f32); 7] = [
     ("performance", "Performance (50%)", 0.5),
     ("ultra performance", "Ultra Performance (33%)", 1.0 / 3.0),
 ];
-pub const CAPS: [(&str, &str); 3] = [("30", "30 fps"), ("40", "40 fps"), ("60", "60 fps")];
+/// Frame-rate caps; "1000" is larp's highest (`LARP_FRAME_RATE` takes 1 to
+/// 1000), so in practice no cap: the card sets the rate.
+pub const CAPS: [(&str, &str); 4] = [("30", "30 fps"), ("40", "40 fps"), ("60", "60 fps"), ("1000", "Unlimited")];
 /// larp's own output sizes (`resolution` in settings.ini).
 pub const OUTPUT_RESOLUTIONS: [(&str, &str); 6] = [
     ("default", "Game default (3840\u{00d7}2160)"),

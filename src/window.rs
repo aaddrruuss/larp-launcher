@@ -337,7 +337,7 @@ const WIDGETS: &[Widget] = &[
     // --- Settings -> Display & Output ---
     disp_row(What::Resolution, Kind::Dropdown, "Output resolution", 106, "The size larp makes the game's window, back buffers and output targets (settings.ini resolution). Takes effect at the next start. The render size is a part of it while an upscaler runs."),
     disp_row(What::Hdr, Kind::Switch, "HDR10 output", 164, "Native HDR10 (PQ, Rec.2020) when Windows HDR is on (LARP_HDR=1). Peak and paper-white nits can be set in the overrides (LARP_HDR_MAX_NITS, LARP_HDR_PAPER_WHITE)."),
-    disp_row(What::Cap, Kind::Dropdown, "Frame rate", 222, "Frames a second the game aims for: 30, 40 or 60 (options.ini frame_rate and LARP_FRAME_RATE). The game's own is 30; wins over the F10 menu's."),
+    disp_row(What::Cap, Kind::Dropdown, "Frame rate", 222, "Frames a second the game aims for: 30, 40, 60 or Unlimited (options.ini frame_rate and LARP_FRAME_RATE; Unlimited is larp's top cap, 1000). The game's own is 30; wins over the F10 menu's. Above 60 the game's clock steps faster than it was made for: if physics or animations look wrong, go back to 60."),
     disp_row(What::DisplayMode, Kind::Dropdown, "Display mode", 280, "Window, borderless fullscreen or exclusive fullscreen at start (LARP_DISPLAY_MODE). Alt+Enter switches in game."),
     disp_row(What::Console, Kind::Dropdown, "Console target", 338, "The console the game believes it runs on (--console): Series X renders more, Series S less (and looks worse)."),
     // --- Settings -> Upscaling & Quality ---
@@ -1497,7 +1497,7 @@ fn short_row_desc(what: What) -> Option<&'static str> {
     Some(match what {
         What::Resolution => "Window, back buffers and output targets; takes effect at the next start.",
         What::Hdr => "HDR10 output when Windows HDR is on.",
-        What::Cap => "Frames a second the game aims for (wins over the F10 menu).",
+        What::Cap => "Frames a second the game aims for, or Unlimited (wins over the F10 menu).",
         What::DisplayMode => "Window, borderless or exclusive fullscreen at start.",
         What::Console => "The console the game sees: Series X renders more than Series S.",
         What::Fsr => "Render size while the upscaler runs, or the game's own upscaler.",

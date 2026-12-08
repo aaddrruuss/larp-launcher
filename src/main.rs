@@ -146,6 +146,14 @@ fn title_data_dir() -> Option<PathBuf> {
     std::fs::read_dir(&data).ok()?.flatten().map(|e| e.path()).find(|p| p.join("settings.ini").is_file())
 }
 
+/// The frame rate options.ini gets for a cap: larp's `launch.ps1` (the
+/// series-x.cmd / series-s.cmd start) refuses anything but 30, 40 and 60,
+/// so a cap above those (Unlimited) is kept in launcher.txt and passed as
+/// `LARP_FRAME_RATE`, and options.ini says 60.
+fn options_cap(cap: &str) -> &str {
+    if matches!(cap, "30" | "40" | "60") { cap } else { "60" }
+}
+
 fn settings_ini() -> Option<PathBuf> {
     title_data_dir().map(|d| d.join("settings.ini")).filter(|p| p.is_file())
 }
@@ -464,14 +472,15 @@ fn keep(c: &Choices) -> Result<Option<String>> {
         }
     }
     let options = home.join("options.ini");
+    let cap = options_cap(&c.cap);
     let wanted: BTreeMap<String, String> =
-        [("frame_rate".to_owned(), c.cap.clone()), ("stream_budget".to_owned(), c.stream_budget.clone())].into();
+        [("frame_rate".to_owned(), cap.to_owned()), ("stream_budget".to_owned(), c.stream_budget.clone())].into();
     if options.is_file() {
         ini::write(&options, &wanted)?;
     } else {
         std::fs::write(
             &options,
-            format!("frame_rate = {}\r\nstream_budget = {}\r\nfsr_fg_version = default\r\n", c.cap, c.stream_budget),
+            format!("frame_rate = {cap}\r\nstream_budget = {}\r\nfsr_fg_version = default\r\n", c.stream_budget),
         )?;
     }
     if let Some(path) = settings_ini() {
@@ -543,7 +552,11 @@ fn kept() -> Choices {
     }
     let options = ini::simple(&read("options.ini"));
     if let Some(v) = options.get("frame_rate").filter(|v| choices::CAPS.iter().any(|(k, _)| k == v)) {
-        c.cap = v.clone();
+        // options.ini holds 60 for Unlimited (launch.ps1 takes 30, 40 or 60
+        // only): launcher.txt's Unlimited stands then.
+        if options_cap(&c.cap) != v.as_str() {
+            c.cap = v.clone();
+        }
     }
     if let Some(v) = options.get("stream_budget") {
         c.stream_budget = v.clone();
@@ -632,6 +645,12 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn options_ini_gets_a_rate_launch_ps1_takes() {
+        assert_eq!(super::options_cap("40"), "40");
+        assert_eq!(super::options_cap("1000"), "60");
+    }
+
     #[test]
     fn fsr_fg_version_as_launch_ps1_reads_it() {
         let opt = |v: &str| std::collections::BTreeMap::from([("fsr_fg_version".to_owned(), v.to_owned())]);
