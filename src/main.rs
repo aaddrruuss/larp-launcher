@@ -13,6 +13,7 @@ mod modlist;
 mod pagefile;
 mod profile_dialog;
 mod profiles;
+mod quality;
 mod window;
 
 use std::collections::BTreeMap;
