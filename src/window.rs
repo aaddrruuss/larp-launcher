@@ -3481,6 +3481,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             if !BUSY.load(Ordering::Acquire) && crate::ini_changed() {
                 let fresh = crate::settings_ini().map(|p| crate::ini::read(&p).1);
                 if let Some(ini) = fresh {
+                    crate::remember_ini(&ini);
                     with(|s| {
                         for (k, v) in ini {
                             s.choices.ini.insert(k, v);

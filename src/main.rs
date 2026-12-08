@@ -186,6 +186,36 @@ fn mark_ini_seen() {
     }
 }
 
+/// settings.ini's values as we last read or wrote them: what the window
+/// started from, to tell its own changes from the file's.
+static INI_BASE: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn remember_ini(values: &BTreeMap<String, String>) {
+    if let Ok(mut base) = INI_BASE.lock() {
+        base.clone_from(values);
+    }
+}
+
+/// What to write to settings.ini: the window's value of a key it changed
+/// since `base`, else the file's (`disk`), so changes made meanwhile by
+/// the F10 menu, Notepad or another tool are kept.
+fn merge_ini(
+    window: &BTreeMap<String, String>,
+    base: &BTreeMap<String, String>,
+    disk: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    window
+        .iter()
+        .map(|(k, v)| {
+            let value = match disk.get(k) {
+                Some(d) if base.get(k) == Some(v) => d,
+                _ => v,
+            };
+            (k.clone(), value.clone())
+        })
+        .collect()
+}
+
 /// Whether settings.ini changed since we last read or wrote it (and marks it seen).
 fn ini_changed() -> bool {
     let now = ini_stamp();
@@ -484,8 +514,11 @@ fn keep(c: &Choices) -> Result<Option<String>> {
         )?;
     }
     if let Some(path) = settings_ini() {
-        ini::write(&path, &c.ini)?;
+        let base = INI_BASE.lock().map(|b| b.clone()).unwrap_or_default();
+        let values = merge_ini(&c.ini, &base, &ini::read(&path).1);
+        ini::write(&path, &values)?;
         mark_ini_seen();
+        remember_ini(&values);
     }
     let mut note = None;
     if let Some(title) = title_data_dir() {
@@ -545,6 +578,7 @@ fn kept() -> Choices {
     if let Some(path) = settings_ini() {
         c.ini = ini::read(&path).1;
         mark_ini_seen();
+        remember_ini(&c.ini);
         let up = c.get(choices::KEY_UPSCALER).to_owned();
         if matches!(up.as_str(), "fsr" | "dittosr") || (up == "dlss" && c.nvidia) {
             c.engine = up;
@@ -722,5 +756,14 @@ mod tests {
         assert_eq!(profiles::active(&t), "Default");
         assert_eq!(std::fs::read_to_string(saves.join("u").join("a")).unwrap(), "story");
         let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn saving_keeps_what_changed_on_disk_meanwhile() {
+        let m = |p: &[(&str, &str)]| p.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect::<BTreeMap<_, _>>();
+        let base = m(&[("a", "1"), ("b", "1"), ("c", "1")]);
+        let window = m(&[("a", "1"), ("b", "2"), ("c", "1")]);
+        let disk = m(&[("a", "9"), ("b", "9"), ("c", "1")]);
+        assert_eq!(merge_ini(&window, &base, &disk), m(&[("a", "9"), ("b", "2"), ("c", "1")]));
     }
 }
