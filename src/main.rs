@@ -18,6 +18,8 @@ mod profiles;
 mod ps5_import;
 mod quality;
 mod save_editor;
+mod save_garage_bundle;
+mod sha256;
 mod window;
 
 use std::collections::BTreeMap;

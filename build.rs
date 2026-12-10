@@ -2,6 +2,15 @@
 
 use std::path::Path;
 
+#[path = "src/sha256.rs"]
+#[allow(dead_code)]
+mod sha256;
+
+/// The bundled Save Garage release (vendor/save-garage/README.md): the
+/// official asset, byte for byte, or no build.
+const SAVE_GARAGE_ZIP: &str = "vendor/save-garage/SaveGarage-1.54.0-windows-x64.zip";
+const SAVE_GARAGE_SHA256: &str = "4e175d15063f6f4b37e2b60f77d34f449b53186031c70b025a0931677d9d7449";
+
 /// Builds a Win32 `.res` file containing `RT_ICON` (IDs `1..=N`) and
 /// `RT_GROUP_ICON` (ID `1`) directly from a multi-size `.ico` file, so MSVC
 /// `link.exe` embeds the application icon into `victory.exe` without requiring
@@ -70,6 +79,10 @@ fn write_icon_res(ico_path: &Path, res_path: &Path) {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/icon.ico");
+    println!("cargo:rerun-if-changed={SAVE_GARAGE_ZIP}");
+    let zip = std::fs::read(SAVE_GARAGE_ZIP).unwrap_or_else(|e| panic!("reading {SAVE_GARAGE_ZIP}: {e}"));
+    let got = sha256::hex(&zip);
+    assert!(got == SAVE_GARAGE_SHA256, "{SAVE_GARAGE_ZIP} is not the official Save Garage 1.54.0 release (SHA-256 {got})");
     let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let icon_res = out.join("icon.res");

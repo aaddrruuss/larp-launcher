@@ -151,6 +151,7 @@ fn ensure_running(home: &Path) -> Result<bool, String> {
     if answering() {
         return Ok(false);
     }
+    crate::save_garage_bundle::ensure(home)?;
     ps5_import::start_save_garage(home, false)?;
     for _ in 0..60 {
         std::thread::sleep(Duration::from_millis(500));
@@ -224,9 +225,9 @@ pub fn list(home: &Path, title_dir: &Path, profile: &str) -> Result<Listed, Stri
     result
 }
 
-/// Opens one listed save in Save Garage's editor (closing a file it had
-/// open on its own), with the key file set up first.
-pub fn open(profile: &str, listed: &Listed, save: &Save) -> Result<(), String> {
+/// Save Garage's save key file set up: it downloads it from its pinned,
+/// fingerprint-checked address (data, never run) when it has none.
+fn ensure_keys() -> Result<(), String> {
     let status = api("GET", "/api/xbox/status", None, Duration::from_secs(10))?;
     if status.get("keys").bool() != Some(true) {
         let v = api("POST", "/api/xbox/keys", Some("{\"fetch\": true}"), Duration::from_secs(90))?;
@@ -234,7 +235,13 @@ pub fn open(profile: &str, listed: &Listed, save: &Save) -> Result<(), String> {
             return Err("Save Garage could not download the save key file. Check the internet connection and try again.".into());
         }
     }
-    let body = format!("{{\"id\": {}, \"save\": {}, \"platform\": \"whiplash\"}}", json::quote(&listed.upload), save.id);
+    Ok(())
+}
+
+/// Opens save `save` of upload `upload` as a file on its own (closing one
+/// Save Garage had open); its selection id.
+fn open_upload(upload: &str, save: i64, platform: &str) -> Result<String, String> {
+    let body = format!("{{\"id\": {}, \"save\": {save}, \"platform\": {}}}", json::quote(upload), json::quote(platform));
     let opened = match api_raw("POST", "/api/platform/open", "application/json", body.as_bytes(), Duration::from_secs(120)) {
         Err(e) if e.code == "busy" => {
             let state = api("GET", "/api/state", None, Duration::from_secs(10))?;
@@ -246,11 +253,86 @@ pub fn open(profile: &str, listed: &Listed, save: &Save) -> Result<(), String> {
             api("POST", "/api/platform/open", Some(&body), Duration::from_secs(120))
         }
         other => other.map_err(|e| e.text),
-    };
-    opened?;
+    }?;
+    opened.get("selectionId").str().map(str::to_owned).ok_or_else(|| "Save Garage opened nothing.".to_owned())
+}
+
+/// Opens one listed save in Save Garage's editor (closing a file it had
+/// open on its own), with the key file set up first.
+pub fn open(profile: &str, listed: &Listed, save: &Save) -> Result<(), String> {
+    ensure_keys()?;
+    open_upload(&listed.upload, save.id, "whiplash")?;
     *EDITING.lock().unwrap_or_else(|p| p.into_inner()) =
         Some(Editing { profile: profile.to_owned(), slot: save.slot.clone(), title: save.title.clone() });
     Ok(())
+}
+
+/// The story saves in a decrypted PS5 save (a GarlicSaves zip, a SARC or
+/// memory.dat file) in the port's format, converted by Save Garage: each
+/// opened on its own and written for Whiplash as a slot folder.
+pub(crate) fn convert_ps5(home: &Path, input: &Path) -> Result<Vec<ps5_import::Slot>, String> {
+    ensure_running(home)?;
+    ensure_keys()?;
+    let bytes = std::fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
+    let name: String = input
+        .file_name()
+        .map(|n| n.to_string_lossy().chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')).collect())
+        .filter(|n: &String| !n.is_empty())
+        .unwrap_or_else(|| "ps5-save.zip".to_owned());
+    let v = api_raw("POST", &format!("/api/platform/inspect?name={name}"), "application/octet-stream", &bytes, Duration::from_secs(120))
+        .map_err(|e| e.text)?;
+    let upload = v.get("id").str().ok_or("Save Garage did not keep the file.")?.to_owned();
+    let platform = v.get("platform").str().unwrap_or("ps5").to_owned();
+    let work = home.join("temp").join(format!("ps5-convert-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    let mut slots = Vec::new();
+    let mut skipped = Vec::new();
+    for s in v.get("saves").arr() {
+        let (Some(id), Some(slot)) = (s.get("id").num(), s.get("slot").str()) else { continue };
+        if s.get("supported").bool() != Some(true) {
+            skipped.push(slot.to_owned());
+            continue;
+        }
+        let sel = open_upload(&upload, id as i64, &platform)?;
+        let body = format!(
+            "{{\"target\": \"whiplash\", \"mode\": \"folder\", \"selectionId\": {}, \"slot\": {}, \"base\": \"none\"}}",
+            json::quote(&sel),
+            json::quote(slot)
+        );
+        let exported = api("POST", "/api/platform/export", Some(&body), Duration::from_secs(120));
+        let _ = api("POST", "/api/local-close", Some(&format!("{{\"selectionId\": {}}}", json::quote(&sel))), Duration::from_secs(30));
+        let eid = exported?.get("id").str().ok_or("Save Garage wrote no export.")?.to_owned();
+        let (code, zip) = http("GET", &format!("/api/platform/download?id={eid}"), "application/json", b"", Duration::from_secs(60))?;
+        if code != 200 {
+            return Err(format!("Downloading a converted save from Save Garage failed (HTTP {code})."));
+        }
+        let dir = work.join(slot);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let zpath = dir.join("save.zip");
+        std::fs::write(&zpath, &zip).map_err(|e| e.to_string())?;
+        if !ps5_import::unzip(&zpath, &dir) {
+            let _ = std::fs::remove_dir_all(&work);
+            return Err("Unpacking a converted save failed.".into());
+        }
+        let found = ps5_import::find_slots(&dir);
+        match found {
+            Ok(mut f) if f.len() == 1 => slots.push(f.remove(0)),
+            Ok(f) => {
+                let _ = std::fs::remove_dir_all(&work);
+                return Err(format!("Save Garage's export of {slot} held {} saves instead of one.", f.len()));
+            }
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&work);
+                return Err(e);
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&work);
+    if slots.is_empty() {
+        let why = v.get("why").str().unwrap_or("no story save in it");
+        return Err(format!("Save Garage found no story save it can convert in this file ({why}; skipped: {}).", skipped.join(", ")));
+    }
+    Ok(slots)
 }
 
 pub fn editor_url() -> String {
@@ -428,6 +510,19 @@ mod tests {
     fn dates_read_as_the_calendar_does() {
         assert_eq!(when(0), "");
         assert_eq!(when(1_796_416_800), "04-12-2026 20:40 UTC");
+    }
+
+    /// Converts LARP_TEST_PS5 through a running Save Garage; run by hand.
+    #[test]
+    #[ignore]
+    fn converts_a_decrypted_ps5_save() {
+        let home = std::path::PathBuf::from(std::env::var("LARP_TEST_HOME").unwrap());
+        let input = std::path::PathBuf::from(std::env::var("LARP_TEST_PS5").unwrap());
+        let slots = convert_ps5(&home, &input).unwrap();
+        for s in &slots {
+            println!("{} {} bytes", s.name, s.data.len());
+        }
+        assert!(!slots.is_empty());
     }
 
     #[test]

@@ -126,6 +126,8 @@ cargo test --release
 
 - **[larp](https://github.com/gamingwithhomie/larp)** by gamingwithhomie and contributors: the runner this launcher starts and configures, and the source of the environment variables documented in [OVERRIDES.md](OVERRIDES.md). GPL-3.0.
 - **[ReVIctory](https://github.com/ReTerryDavis/ReVIctory)** by ReTerryDavis and contributors: the launcher this one is based on (design, layout and code). GPL-3.0.
+- **[Save Garage](https://github.com/NotHGM/save-garage)** by NotHGM: gets GTA VI saves off a normal PS5 over the home network, decrypts them through GarlicSaves, converts them and is the save editor behind EDIT SAVE. Its official 1.54.0 release is built into the launcher unchanged (`vendor/save-garage`, SHA-256 checked when building and before unpacking; nothing is downloaded) and runs from `tools\SaveGarage` with its automatic updates off. GPL-3.0 with the additional terms in its NOTICE.
+- **[gta6-ps5-to-victory](https://github.com/Noamb15/gta6-ps5-to-victory)** by Noamb15: `bin\gta6save.exe`, when present, converts decrypted PS5 saves (else Save Garage does). MIT.
 
 The icon and background in `assets\` are original artwork, drawn by code (`assets\new\make_assets.py`).
 

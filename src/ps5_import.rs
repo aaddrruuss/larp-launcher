@@ -58,9 +58,7 @@ pub fn has_save_garage(home: &Path) -> bool {
 /// no SAVEGARAGE_DESKTOP, so its data stays in `tools\SaveGarage\app\data`,
 /// where its automatic updates are kept off (`config.json`).
 pub fn start_save_garage(home: &Path, open: bool) -> Result<(), String> {
-    if !has_save_garage(home) {
-        return Err(format!("Save Garage is not installed:\n{}", save_garage(home).display()));
-    }
+    crate::save_garage_bundle::ensure(home)?;
     let data = save_garage(home).join("app").join("data");
     let _ = std::fs::create_dir_all(&data);
     let config = data.join("config.json");
@@ -110,7 +108,7 @@ pub fn import(home: &Path, title_dir: &Path, inputs: &[PathBuf], name: &str, act
                             converted one file at a time."
                     .to_owned());
             };
-            convert(home, &work, input)?
+            if tool(home).is_file() { convert(home, &work, input)? } else { crate::save_editor::convert_ps5(home, input)? }
         } else {
             slots
         };

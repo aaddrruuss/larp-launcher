@@ -3027,8 +3027,9 @@ fn open_save_garage(window: HWND) {
 fn edit_save(window: HWND) {
     let Some(title_dir) = require_title_data_dir(window) else { return };
     let Result::Ok(home) = home() else { return };
-    if !crate::ps5_import::has_save_garage(&home) {
-        say(window, &format!("Save Garage is not installed:\n{}", crate::ps5_import::save_garage(&home).display()));
+    status(window, "Getting Save Garage ready...");
+    if let Err(e) = crate::save_garage_bundle::ensure(&home) {
+        say(window, &e);
         return;
     }
     let profile = with(|s| s.choices.save_profile.clone()).unwrap_or_default();
