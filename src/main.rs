@@ -10,6 +10,7 @@ mod choices;
 mod gpu;
 mod ini;
 mod json;
+mod mission_replay;
 mod modlist;
 mod pagefile;
 mod profile_dialog;

@@ -252,6 +252,7 @@ enum What {
     ProfileSaveGarage,
     ProfileEditSave,
     ProfileApplyEdits,
+    ProfileReplay,
     ProfileDelete,
     // Mods tab
     ModAdd,
@@ -386,11 +387,12 @@ const WIDGETS: &[Widget] = &[
     button(What::LarpPage, GAME, "LARP UPDATES (WEB)", [551, 500, 274, 40], "Opens larp's amd-test commits on GitHub in your browser. The launcher itself never goes online."),
     button(What::OpenData, GAME, "OPEN DATA FOLDER", [842, 500, 274, 40], "Opens data\\ (saves, settings.ini, the game's own settings)."),
     // --- Profiles tab ---
-    button(What::ProfileSaveGarage, Scope::Tab(Tab::Profiles), "SAVE GARAGE", [400, 68, 128, 34], "Opens Save Garage by NotHGM (github.com/NotHGM/save-garage, GPL-3.0): it gets your save off a normal PS5 over the home network and decrypts it through your GarlicSaves account. Export each save as Whiplash > Only its slot folder, then IMPORT PS5."),
-    button(What::ProfileImportPs5, Scope::Tab(Tab::Profiles), "IMPORT PS5", [534, 68, 128, 34], "Makes a new save profile from Save Garage exports (pick several zips at once), or from one PS5 save decrypted on the PS5 side (a GarlicSaves zip, converted by gta6save.exe, Noamb15's gta6-ps5-to-victory, MIT)."),
-    button(What::ProfileEditSave, Scope::Tab(Tab::Profiles), "EDIT SAVE", [668, 68, 118, 34], "Pick a story save of the selected profile and edit it in Save Garage's editor (NotHGM, GPL-3.0): money, guns, armour, garage, wardrobe, map fog, collectibles, cheats and more. No PS5 or GarlicSaves account needed."),
-    button(What::ProfileApplyEdits, Scope::Tab(Tab::Profiles), "APPLY EDITS", [792, 68, 136, 34], "After pressing Save in Save Garage: puts the edited save back into its profile as the slot's newest version. The profile is zipped into backups\\saves first."),
-    button(What::ProfileNew, Scope::Tab(Tab::Profiles), "+ NEW PROFILE", [936, 68, 140, 34], "Creates a new save profile (empty for a fresh game, or copied from the active one)."),
+    button(What::ProfileSaveGarage, Scope::Tab(Tab::Profiles), "SAVE GARAGE", [392, 68, 116, 34], "Opens Save Garage by NotHGM (github.com/NotHGM/save-garage, GPL-3.0): it gets your save off a normal PS5 over the home network and decrypts it through your GarlicSaves account. Export each save as Whiplash > Only its slot folder, then IMPORT PS5."),
+    button(What::ProfileImportPs5, Scope::Tab(Tab::Profiles), "IMPORT PS5", [514, 68, 110, 34], "Makes a new save profile from Save Garage exports (pick several zips at once), or from one PS5 save decrypted on the PS5 side (a GarlicSaves zip, converted by gta6save.exe, Noamb15's gta6-ps5-to-victory, MIT)."),
+    button(What::ProfileEditSave, Scope::Tab(Tab::Profiles), "EDIT SAVE", [630, 68, 100, 34], "Pick a story save of the selected profile and edit it in Save Garage's editor (NotHGM, GPL-3.0): money, guns, armour, garage, wardrobe, map fog, collectibles, cheats and more. No PS5 or GarlicSaves account needed."),
+    button(What::ProfileApplyEdits, Scope::Tab(Tab::Profiles), "APPLY EDITS", [736, 68, 112, 34], "After pressing Save in Save Garage: puts the edited save back into its profile as the slot's newest version. The profile is zipped into backups\\saves first."),
+    button(What::ProfileReplay, Scope::Tab(Tab::Profiles), "REPLAY", [854, 68, 100, 34], "Play a mission again: pick a point of the selected profile's story (larp keeps one each time a mission ends) and a new profile starts there, just before the next mission. Your other profiles stay as they are."),
+    button(What::ProfileNew, Scope::Tab(Tab::Profiles), "+ NEW", [960, 68, 116, 34], "Creates a new save profile (empty for a fresh game, or copied from the active one)."),
     button(What::ProfileDuplicate, Scope::Tab(Tab::Profiles), "DUPLICATE", [564, 493, 116, 36], "Copies the active profile's saves into a new profile."),
     button(What::ProfileRename, Scope::Tab(Tab::Profiles), "RENAME", [688, 493, 110, 36], "Renames the selected custom save profile. The Default profile is protected."),
     button(What::ProfileFolder, Scope::Tab(Tab::Profiles), "OPEN FOLDER", [806, 493, 134, 36], "Opens the active save profile's folder."),
@@ -893,7 +895,7 @@ fn usable(what: What, c: &Choices, has_progress: bool) -> bool {
         What::FramegenVersion => c.upscaling() && c.framegen(),
         What::GpuSelect => !busy,
         What::HomeProfile | What::ProfileNew | What::ProfileDuplicate | What::ProfileImportPs5 | What::ProfileSaveGarage => !busy,
-        What::ProfileEditSave | What::ProfileApplyEdits => !busy,
+        What::ProfileEditSave | What::ProfileApplyEdits | What::ProfileReplay => !busy,
         What::ProfileRename | What::ProfileDelete => !busy && !profiles::is_default_name(&c.save_profile),
         What::HomePlay | What::DockPlay => !busy || has_progress,
         What::Warm | What::ClearCaches | What::ZipLogs => !busy,
@@ -3075,13 +3077,9 @@ fn edit_save(window: HWND) {
 
 /// A menu of the saves at the cursor; the index picked.
 fn pick_save(window: HWND, saves: &[crate::save_editor::Save]) -> Option<usize> {
-    // SAFETY: a popup menu made, shown and destroyed here, owned by `window`.
-    unsafe {
-        let menu = CreatePopupMenu();
-        if menu.is_null() {
-            return None;
-        }
-        for (i, s) in saves.iter().enumerate() {
+    let labels: Vec<String> = saves
+        .iter()
+        .map(|s| {
             let slot = if s.slot == "SARC0015" { "Autosave".to_owned() } else { s.slot.clone() };
             let mut label = format!("{slot}  \u{00b7}  {}  \u{00b7}  {}", s.title, crate::save_editor::when(s.time));
             if s.percent > 0.0 {
@@ -3090,8 +3088,24 @@ fn pick_save(window: HWND, saves: &[crate::save_editor::Save]) -> Option<usize> 
             if !s.supported {
                 label.push_str("  (not supported)");
             }
-            let text = wide(&label);
-            let flags = if s.supported { MF_STRING } else { MF_STRING | MF_GRAYED };
+            label
+        })
+        .collect();
+    let enabled: Vec<bool> = saves.iter().map(|s| s.supported).collect();
+    pick_from_menu(window, &labels, &enabled)
+}
+
+/// A popup menu of `labels` at the cursor; the index picked.
+fn pick_from_menu(window: HWND, labels: &[String], enabled: &[bool]) -> Option<usize> {
+    // SAFETY: a popup menu made, shown and destroyed here, owned by `window`.
+    unsafe {
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return None;
+        }
+        for (i, label) in labels.iter().enumerate() {
+            let text = wide(label);
+            let flags = if enabled.get(i).copied().unwrap_or(true) { MF_STRING } else { MF_STRING | MF_GRAYED };
             AppendMenuW(menu, flags, i + 1, text.as_ptr());
         }
         let mut pt = POINT { x: 0, y: 0 };
@@ -3100,6 +3114,57 @@ fn pick_save(window: HWND, saves: &[crate::save_editor::Save]) -> Option<usize> 
         let picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, 0, window, null());
         DestroyMenu(menu);
         (picked > 0).then(|| picked as usize - 1)
+    }
+}
+
+/// Lists the selected profile's story points and makes a new profile, made
+/// the selected one, from the point picked.
+fn replay_mission(window: HWND) {
+    let Some(title_dir) = require_title_data_dir(window) else { return };
+    let profile = with(|s| s.choices.save_profile.clone()).unwrap_or_default();
+    let points = crate::mission_replay::points(&title_dir, &profile);
+    if points.is_empty() {
+        say(window, "This profile has no story saves to replay from yet.");
+        return;
+    }
+    let labels: Vec<String> = points
+        .iter()
+        .map(|p| {
+            format!(
+                "{:.2}%  \u{00b7}  {}  \u{00b7}  {}{}",
+                p.percent,
+                if p.title.is_empty() { "(no title)" } else { &p.title },
+                crate::save_editor::when(p.time as i64),
+                if p.history { "" } else { "  (save now)" }
+            )
+        })
+        .collect();
+    let Some(n) = pick_from_menu(window, &labels, &vec![true; labels.len()]) else { return };
+    let point = &points[n];
+    let existing = with(|s| s.profiles.iter().map(|p| p.name.clone()).collect::<Vec<_>>()).unwrap_or_default();
+    match crate::mission_replay::make_profile(&title_dir, &profile, point, &existing) {
+        Result::Ok(name) => {
+            let saved = with(|s| {
+                s.choices.save_profile = name.clone();
+                s.choices.clone()
+            });
+            refresh_profiles(window);
+            if let Some(c) = saved {
+                let _ = keep(&c);
+            }
+            status(window, &format!("Replay profile \"{name}\" made and selected."));
+            say(
+                window,
+                &format!(
+                    "The profile \"{name}\" starts at \"{}\" ({:.2}%) and is now the selected one.\n\n\
+                     LAUNCH and choose Continue (or load that save): the story is just past the mission before, so the \
+                     mission named there is the one to play. Your other profiles are untouched; switch back in Profiles \
+                     when you are done.",
+                    point.title, point.percent
+                ),
+            );
+        }
+        Err(e) => say(window, &e),
     }
 }
 
@@ -3556,6 +3621,7 @@ fn act(window: HWND, what: What) {
         What::ProfileSaveGarage => return open_save_garage(window),
         What::ProfileEditSave => return edit_save(window),
         What::ProfileApplyEdits => return apply_save_edits(window),
+        What::ProfileReplay => return replay_mission(window),
         What::ModAdd => return add_mod(window),
         What::ModFolder => {
             if let Result::Ok(h) = home() {
