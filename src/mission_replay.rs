@@ -25,8 +25,10 @@ pub struct Point {
     pub title: String,
     pub percent: f32,
     pub time: u64,
-    /// Kept by larp's history (else one of the profile's saves now).
+    /// Kept by larp's history (else one of a profile's saves now).
     pub history: bool,
+    /// The profile it was found in.
+    pub source: String,
 }
 
 /// The mission and percentage in a story save's header (without the
@@ -74,34 +76,41 @@ fn is_story(folder: &str) -> bool {
     folder.len() > 9 && folder.starts_with("SARC") && folder[4..8].bytes().all(|b| b.is_ascii_digit()) && folder.as_bytes()[8] == b'~'
 }
 
-/// The story points of a profile, newest first: one per mission and
-/// percentage, the earliest copy of each.
-pub fn points(title_dir: &Path, profile: &str) -> Vec<Point> {
-    let saves = profiles::saves_dir_for(title_dir, profile);
+/// The missions there is a starting point for, in story order: every
+/// profile's story saves and kept history, one point per mission (the
+/// save's title names the mission the story is at), the earliest one.
+pub fn missions(title_dir: &Path) -> Vec<Point> {
     let mut all = Vec::new();
-    for (_, point) in dirs(&saves.join(HISTORY)) {
-        for (folder, container) in dirs(&point) {
-            if let Some(v) = is_story(&folder).then(|| newest_version(&container)).flatten() {
-                all.push((folder, v, true));
+    for profile in profiles::list(title_dir) {
+        let saves = profile.saves_dir.clone();
+        let mut add = |folder: String, container: &Path, history: bool| {
+            if let Some(v) = is_story(&folder).then(|| newest_version(container)).flatten() {
+                all.push((folder, v, history, profile.name.clone()));
+            }
+        };
+        for (_, point) in dirs(&saves.join(HISTORY)) {
+            for (folder, container) in dirs(&point) {
+                add(folder, &container, true);
             }
         }
-    }
-    for (folder, container) in dirs(&saves.join(USER).join(SCID)) {
-        if let Some(v) = is_story(&folder).then(|| newest_version(&container)).flatten() {
-            all.push((folder, v, false));
+        for (folder, container) in dirs(&saves.join(USER).join(SCID)) {
+            add(folder, &container, false);
         }
     }
     let mut out: Vec<Point> = all
         .into_iter()
-        .filter_map(|(folder, dir, history)| {
+        .filter_map(|(folder, dir, history, source)| {
             let (title, percent, time) = read_point(&dir.join("0"))?;
-            Some(Point { dir, folder, title, percent, time, history })
+            (!title.is_empty()).then_some(Point { dir, folder, title, percent, time, history, source })
         })
         .collect();
-    out.sort_by_key(|p| p.time);
+    // Story order. One point per story percentage (the same point, maybe
+    // saved in another game language: the newest save names it), then one
+    // per mission title, the earliest, nearest its start.
+    out.sort_by(|a, b| a.percent.total_cmp(&b.percent).then(b.time.cmp(&a.time)));
+    out.dedup_by(|later, kept| (later.percent - kept.percent).abs() < 0.005);
     let mut seen = std::collections::HashSet::new();
-    out.retain(|p| seen.insert(format!("{:.2}|{}", p.percent, p.title)));
-    out.reverse();
+    out.retain(|p| seen.insert(p.title.to_lowercase()));
     out
 }
 
@@ -176,5 +185,18 @@ mod tests {
     fn story_folders_only() {
         assert!(is_story("SARC0015~f3ad35e1a05a7da0"));
         assert!(!is_story("Player~333dc56ddffd8ea0"));
+    }
+}
+
+#[cfg(test)]
+mod real {
+    /// Prints the mission list of LARP_TEST_TITLE (a 7952987A folder); run by hand.
+    #[test]
+    #[ignore]
+    fn lists_missions() {
+        let t = std::path::PathBuf::from(std::env::var("LARP_TEST_TITLE").unwrap());
+        for (i, p) in super::missions(&t).iter().enumerate() {
+            println!("{}. {} ({:.2}%) {} history={}", i + 1, p.title, p.percent, p.source, p.history);
+        }
     }
 }

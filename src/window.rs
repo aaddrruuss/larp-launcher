@@ -391,7 +391,7 @@ const WIDGETS: &[Widget] = &[
     button(What::ProfileImportPs5, Scope::Tab(Tab::Profiles), "IMPORT PS5", [514, 68, 110, 34], "Makes a new save profile from Save Garage exports (pick several zips at once), or from one PS5 save decrypted on the PS5 side (a GarlicSaves zip, converted by gta6save.exe, Noamb15's gta6-ps5-to-victory, MIT)."),
     button(What::ProfileEditSave, Scope::Tab(Tab::Profiles), "EDIT SAVE", [630, 68, 100, 34], "Pick a story save of the selected profile and edit it in Save Garage's editor (NotHGM, GPL-3.0): money, guns, armour, garage, wardrobe, map fog, collectibles, cheats and more. No PS5 or GarlicSaves account needed."),
     button(What::ProfileApplyEdits, Scope::Tab(Tab::Profiles), "APPLY EDITS", [736, 68, 112, 34], "After pressing Save in Save Garage: puts the edited save back into its profile as the slot's newest version. The profile is zipped into backups\\saves first."),
-    button(What::ProfileReplay, Scope::Tab(Tab::Profiles), "REPLAY", [854, 68, 100, 34], "Play a mission again: pick a point of the selected profile's story (larp keeps one each time a mission ends) and a new profile starts there, just before the next mission. Your other profiles stay as they are."),
+    button(What::ProfileReplay, Scope::Tab(Tab::Profiles), "REPLAY", [854, 68, 100, 34], "Play a story mission again: pick it from the list (every mission there is a save for, from all profiles and larp's mission history) and a new profile starts there. Your other profiles stay as they are."),
     button(What::ProfileNew, Scope::Tab(Tab::Profiles), "+ NEW", [960, 68, 116, 34], "Creates a new save profile (empty for a fresh game, or copied from the active one)."),
     button(What::ProfileDuplicate, Scope::Tab(Tab::Profiles), "DUPLICATE", [564, 493, 116, 36], "Copies the active profile's saves into a new profile."),
     button(What::ProfileRename, Scope::Tab(Tab::Profiles), "RENAME", [688, 493, 110, 36], "Renames the selected custom save profile. The Default profile is protected."),
@@ -3118,30 +3118,33 @@ fn pick_from_menu(window: HWND, labels: &[String], enabled: &[bool]) -> Option<u
     }
 }
 
-/// Lists the selected profile's story points and makes a new profile, made
-/// the selected one, from the point picked.
+/// Lists the missions there is a starting point for (from every profile's
+/// saves and larp's mission history) and makes a new profile, made the
+/// selected one, starting at the one picked.
 fn replay_mission(window: HWND) {
     let Some(title_dir) = require_title_data_dir(window) else { return };
     let profile = with(|s| s.choices.save_profile.clone()).unwrap_or_default();
-    let points = crate::mission_replay::points(&title_dir, &profile);
-    if points.is_empty() {
-        say(window, "This profile has no story saves to replay from yet.");
+    let missions = crate::mission_replay::missions(&title_dir);
+    if missions.is_empty() {
+        say(window, "No story save in any profile yet: play on and larp keeps a starting point for each mission.");
         return;
     }
-    let labels: Vec<String> = points
+    let labels: Vec<String> = missions
         .iter()
-        .map(|p| {
+        .enumerate()
+        .map(|(i, p)| {
             format!(
-                "{:.2}%  \u{00b7}  {}  \u{00b7}  {}{}",
+                "{}.  {}   ({:.1}%)   \u{00b7}  {}{}",
+                i + 1,
+                p.title,
                 p.percent,
-                if p.title.is_empty() { "(no title)" } else { &p.title },
-                crate::save_editor::when(p.time as i64),
-                if p.history { "" } else { "  (save now)" }
+                profiles::display_name(&p.source),
+                if p.history { ", history" } else { "" }
             )
         })
         .collect();
     let Some(n) = pick_from_menu(window, &labels, &vec![true; labels.len()]) else { return };
-    let point = &points[n];
+    let point = &missions[n];
     let existing = with(|s| s.profiles.iter().map(|p| p.name.clone()).collect::<Vec<_>>()).unwrap_or_default();
     match crate::mission_replay::make_profile(&title_dir, &profile, point, &existing) {
         Result::Ok(name) => {
@@ -3157,10 +3160,10 @@ fn replay_mission(window: HWND) {
             say(
                 window,
                 &format!(
-                    "The profile \"{name}\" starts at \"{}\" ({:.2}%) and is now the selected one.\n\n\
-                     LAUNCH and choose Continue (or load that save): the story is just past the mission before, so the \
-                     mission named there is the one to play. Your other profiles are untouched; switch back in Profiles \
-                     when you are done.",
+                    "The profile \"{name}\" starts at the mission \"{}\" ({:.1}% of the story) and is now the selected one.\n\n\
+                     LAUNCH and choose Continue: the mission's marker is where the story left it. Your other profiles are \
+                     untouched; switch back in Profiles when you are done.\n\n\
+                     The list holds the missions there is a save for. From now on larp keeps one for every mission you play.",
                     point.title, point.percent
                 ),
             );
