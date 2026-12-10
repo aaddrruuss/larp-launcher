@@ -13,6 +13,7 @@ mod modlist;
 mod pagefile;
 mod profile_dialog;
 mod profiles;
+mod ps5_import;
 mod quality;
 mod window;
 

@@ -247,6 +247,7 @@ enum What {
     ProfileDuplicate,
     ProfileRename,
     ProfileFolder,
+    ProfileImportPs5,
     ProfileDelete,
     // Mods tab
     ModAdd,
@@ -381,6 +382,7 @@ const WIDGETS: &[Widget] = &[
     button(What::LarpPage, GAME, "LARP UPDATES (WEB)", [551, 500, 274, 40], "Opens larp's amd-test commits on GitHub in your browser. The launcher itself never goes online."),
     button(What::OpenData, GAME, "OPEN DATA FOLDER", [842, 500, 274, 40], "Opens data\\ (saves, settings.ini, the game's own settings)."),
     // --- Profiles tab ---
+    button(What::ProfileImportPs5, Scope::Tab(Tab::Profiles), "IMPORT PS5 SAVE", [770, 68, 158, 34], "Converts a PS5 save (already decrypted on the PS5 side: a Garlic Save Manager zip, a folder or a SARC file) into a new save profile, with bin\\gta6save.exe."),
     button(What::ProfileNew, Scope::Tab(Tab::Profiles), "+ NEW PROFILE", [936, 68, 140, 34], "Creates a new save profile (empty for a fresh game, or copied from the active one)."),
     button(What::ProfileDuplicate, Scope::Tab(Tab::Profiles), "DUPLICATE", [564, 493, 116, 36], "Copies the active profile's saves into a new profile."),
     button(What::ProfileRename, Scope::Tab(Tab::Profiles), "RENAME", [688, 493, 110, 36], "Renames the selected custom save profile. The Default profile is protected."),
@@ -883,7 +885,7 @@ fn usable(what: What, c: &Choices, has_progress: bool) -> bool {
         What::FsrVersion | What::Framegen | What::Sharpen => c.upscaling(),
         What::FramegenVersion => c.upscaling() && c.framegen(),
         What::GpuSelect => !busy,
-        What::HomeProfile | What::ProfileNew | What::ProfileDuplicate => !busy,
+        What::HomeProfile | What::ProfileNew | What::ProfileDuplicate | What::ProfileImportPs5 => !busy,
         What::ProfileRename | What::ProfileDelete => !busy && !profiles::is_default_name(&c.save_profile),
         What::HomePlay | What::DockPlay => !busy || has_progress,
         What::Warm | What::ClearCaches | What::ZipLogs => !busy,
@@ -2066,7 +2068,7 @@ fn draw_profiles(c: &Canvas, s: &State) {
     c.text("SAVE PROFILES", [76, 66, 360, 22], 13, 700, ACCENT, LINE);
     c.text(
         "Isolated save folders for separate runs or testing \u{00b7} the active one is in data\\7952987A\\saves",
-        [76, 90, 780, 18],
+        [76, 90, 690, 18],
         12,
         400,
         DIM,
@@ -2989,6 +2991,80 @@ fn refresh_ini(window: HWND) {
     again(window);
 }
 
+/// Asks for a decrypted PS5 save and makes a new save profile of it.
+fn import_ps5_save(window: HWND) {
+    let Some(title_dir) = require_title_data_dir(window) else { return };
+    let Result::Ok(home) = home() else { return };
+    if !crate::ps5_import::tool(&home).is_file() {
+        say(
+            window,
+            &format!(
+                "The PS5 save converter is not installed.\n\nPut gta6save.exe (built from github.com/Noamb15/gta6-ps5-to-victory) here:\n{}",
+                crate::ps5_import::tool(&home).display()
+            ),
+        );
+        return;
+    }
+    let mut file = vec![0u16; 1024];
+    let filter = wide("Decrypted PS5 save (zip or SARC file)\0*.zip;SARC*;*.dat\0All files\0*.*\0");
+    let dialog_title = wide("Choose your decrypted PS5 GTA VI save");
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: window,
+        lpstrFilter: filter.as_ptr(),
+        lpstrFile: file.as_mut_ptr(),
+        nMaxFile: file.len() as u32,
+        lpstrTitle: dialog_title.as_ptr(),
+        Flags: OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    // SAFETY: a filled description whose buffers outlive the call.
+    if unsafe { GetOpenFileNameW(&mut dialog) } == 0 {
+        return;
+    }
+    let n = file.iter().position(|&c| c == 0).unwrap_or(0);
+    let input = PathBuf::from(String::from_utf16_lossy(&file[..n]));
+
+    let (existing, active) = with(|s| {
+        (s.profiles.iter().map(|p| p.name.clone()).collect::<Vec<_>>(), profiles::display_name(&s.choices.save_profile))
+    })
+    .unwrap_or_else(|| (Vec::new(), profiles::DEFAULT_NAME.to_owned()));
+    let suggested = (1..)
+        .map(|i| if i == 1 { "PS5".to_owned() } else { format!("PS5 {i}") })
+        .find(|n| !existing.iter().any(|e| e.eq_ignore_ascii_case(n)))
+        .unwrap_or_default();
+    let Some(res) = profile_dialog::prompt(
+        window,
+        "Import PS5 Save",
+        "Name of the new save profile for the PS5 saves:",
+        &suggested,
+        existing,
+        None,
+        false,
+        "Import",
+    ) else {
+        return;
+    };
+    status(window, "Converting the PS5 save...");
+    match crate::ps5_import::import(&home, &title_dir, &input, &res.name, &active) {
+        Result::Ok(done) => {
+            refresh_profiles(window);
+            status(window, &format!("Imported {} PS5 save(s) into \"{}\".", done.saves, done.profile));
+            say(
+                window,
+                &format!(
+                    "{} PS5 save(s) imported into the save profile \"{}\".\n\nPick it here (Profiles) before LAUNCH, or in the game with Y / triangle on the start screen.",
+                    done.saves, done.profile
+                ),
+            );
+        }
+        Err(e) => {
+            status(window, "The PS5 save was not imported.");
+            say(window, &e);
+        }
+    }
+}
+
 fn require_title_data_dir(window: HWND) -> Option<PathBuf> {
     refresh_profiles(window);
     let dir = with(|s| s.title_data_dir.clone()).flatten();
@@ -3329,6 +3405,7 @@ fn act(window: HWND, what: What) {
         What::ProfileRename => return rename_save_profile(window),
         What::ProfileDelete => return delete_save_profile(window),
         What::ProfileFolder => return open_profile_folder(window),
+        What::ProfileImportPs5 => return import_ps5_save(window),
         What::ModAdd => return add_mod(window),
         What::ModFolder => {
             if let Result::Ok(h) = home() {
