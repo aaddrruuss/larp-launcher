@@ -250,6 +250,8 @@ enum What {
     ProfileFolder,
     ProfileImportPs5,
     ProfileSaveGarage,
+    ProfileEditSave,
+    ProfileApplyEdits,
     ProfileDelete,
     // Mods tab
     ModAdd,
@@ -384,8 +386,10 @@ const WIDGETS: &[Widget] = &[
     button(What::LarpPage, GAME, "LARP UPDATES (WEB)", [551, 500, 274, 40], "Opens larp's amd-test commits on GitHub in your browser. The launcher itself never goes online."),
     button(What::OpenData, GAME, "OPEN DATA FOLDER", [842, 500, 274, 40], "Opens data\\ (saves, settings.ini, the game's own settings)."),
     // --- Profiles tab ---
-    button(What::ProfileSaveGarage, Scope::Tab(Tab::Profiles), "PS5 SAVE GARAGE", [604, 68, 158, 34], "Opens Save Garage by NotHGM (github.com/NotHGM/save-garage, GPL-3.0): it gets your save off a normal PS5 over the home network and decrypts it through your GarlicSaves account. Export each save as Whiplash > Only its slot folder, then IMPORT PS5 SAVE."),
-    button(What::ProfileImportPs5, Scope::Tab(Tab::Profiles), "IMPORT PS5 SAVE", [770, 68, 158, 34], "Makes a new save profile from Save Garage exports (pick several zips at once), or from one PS5 save decrypted on the PS5 side (converted by gta6save.exe, Noamb15's gta6-ps5-to-victory, MIT)."),
+    button(What::ProfileSaveGarage, Scope::Tab(Tab::Profiles), "SAVE GARAGE", [400, 68, 128, 34], "Opens Save Garage by NotHGM (github.com/NotHGM/save-garage, GPL-3.0): it gets your save off a normal PS5 over the home network and decrypts it through your GarlicSaves account. Export each save as Whiplash > Only its slot folder, then IMPORT PS5."),
+    button(What::ProfileImportPs5, Scope::Tab(Tab::Profiles), "IMPORT PS5", [534, 68, 128, 34], "Makes a new save profile from Save Garage exports (pick several zips at once), or from one PS5 save decrypted on the PS5 side (a GarlicSaves zip, converted by gta6save.exe, Noamb15's gta6-ps5-to-victory, MIT)."),
+    button(What::ProfileEditSave, Scope::Tab(Tab::Profiles), "EDIT SAVE", [668, 68, 118, 34], "Pick a story save of the selected profile and edit it in Save Garage's editor (NotHGM, GPL-3.0): money, guns, armour, garage, wardrobe, map fog, collectibles, cheats and more. No PS5 or GarlicSaves account needed."),
+    button(What::ProfileApplyEdits, Scope::Tab(Tab::Profiles), "APPLY EDITS", [792, 68, 136, 34], "After pressing Save in Save Garage: puts the edited save back into its profile as the slot's newest version. The profile is zipped into backups\\saves first."),
     button(What::ProfileNew, Scope::Tab(Tab::Profiles), "+ NEW PROFILE", [936, 68, 140, 34], "Creates a new save profile (empty for a fresh game, or copied from the active one)."),
     button(What::ProfileDuplicate, Scope::Tab(Tab::Profiles), "DUPLICATE", [564, 493, 116, 36], "Copies the active profile's saves into a new profile."),
     button(What::ProfileRename, Scope::Tab(Tab::Profiles), "RENAME", [688, 493, 110, 36], "Renames the selected custom save profile. The Default profile is protected."),
@@ -889,6 +893,7 @@ fn usable(what: What, c: &Choices, has_progress: bool) -> bool {
         What::FramegenVersion => c.upscaling() && c.framegen(),
         What::GpuSelect => !busy,
         What::HomeProfile | What::ProfileNew | What::ProfileDuplicate | What::ProfileImportPs5 | What::ProfileSaveGarage => !busy,
+        What::ProfileEditSave | What::ProfileApplyEdits => !busy,
         What::ProfileRename | What::ProfileDelete => !busy && !profiles::is_default_name(&c.save_profile),
         What::HomePlay | What::DockPlay => !busy || has_progress,
         What::Warm | What::ClearCaches | What::ZipLogs => !busy,
@@ -2068,10 +2073,10 @@ fn profile_row_at(s: &State, x: i32, y: i32) -> Option<usize> {
 fn draw_profiles(c: &Canvas, s: &State) {
     c.fill_rect_argb([0, TOP_H, WIDTH, DOCK_Y - TOP_H], STAGE_BG_ARGB);
 
-    c.text("SAVE PROFILES", [76, 66, 360, 22], 13, 700, ACCENT, LINE);
+    c.text("SAVE PROFILES", [76, 66, 310, 22], 13, 700, ACCENT, LINE);
     c.text(
-        "Separate save folders \u{00b7} the active one is in data\\7952987A\\saves",
-        [76, 90, 520, 18],
+        "Separate save folders for separate runs",
+        [76, 90, 310, 18],
         12,
         400,
         DIM,
@@ -2997,7 +3002,7 @@ fn refresh_ini(window: HWND) {
 /// Starts Save Garage (NotHGM, GPL-3.0) from `tools\SaveGarage`.
 fn open_save_garage(window: HWND) {
     let Result::Ok(home) = home() else { return };
-    match crate::ps5_import::start_save_garage(&home) {
+    match crate::ps5_import::start_save_garage(&home, true) {
         Result::Ok(()) => {
             status(window, "Save Garage started: its page opens in your browser.");
             say(
@@ -3012,6 +3017,119 @@ fn open_save_garage(window: HWND) {
             );
         }
         Err(e) => say(window, &e),
+    }
+}
+
+/// Lists the selected profile's story saves, lets the player pick one and
+/// opens it in Save Garage's editor in the browser.
+fn edit_save(window: HWND) {
+    let Some(title_dir) = require_title_data_dir(window) else { return };
+    let Result::Ok(home) = home() else { return };
+    if !crate::ps5_import::has_save_garage(&home) {
+        say(window, &format!("Save Garage is not installed:\n{}", crate::ps5_import::save_garage(&home).display()));
+        return;
+    }
+    let profile = with(|s| s.choices.save_profile.clone()).unwrap_or_default();
+    status(window, "Reading the profile's saves in Save Garage...");
+    let listed = match crate::save_editor::list(&home, &title_dir, &profile) {
+        Result::Ok(l) => l,
+        Err(e) => {
+            status(window, "The saves could not be opened.");
+            say(window, &e);
+            return;
+        }
+    };
+    status(window, "Pick the save to edit.");
+    let Some(n) = pick_save(window, &listed.saves) else {
+        status(window, "");
+        return;
+    };
+    let save = &listed.saves[n];
+    status(window, "Opening the save in Save Garage...");
+    match crate::save_editor::open(&profile, &listed, save) {
+        Result::Ok(()) => {
+            shell_open(window, &crate::save_editor::editor_url());
+            status(window, &format!("{} is open in Save Garage. Save there, then APPLY EDITS.", save.slot));
+            say(
+                window,
+                &format!(
+                    "\"{}\" ({}) is open in Save Garage's editor, in your browser.\n\n\
+                     1. Change what you want: money, guns, armour, garage, wardrobe, map fog, collectibles, cheats...\n\
+                     2. Press Save in Save Garage.\n\
+                     3. Close the game if it is running, then press APPLY EDITS here.\n\n\
+                     The edited save goes into the profile \"{}\" as the slot's newest version; the whole profile is \
+                     zipped into backups\\saves first. Save Garage marks saves from PC ports as experimental: try the \
+                     edited save before you play on with it.",
+                    save.title,
+                    save.slot,
+                    profiles::display_name(&profile)
+                ),
+            );
+        }
+        Err(e) => {
+            status(window, "The save was not opened.");
+            say(window, &e);
+        }
+    }
+}
+
+/// A menu of the saves at the cursor; the index picked.
+fn pick_save(window: HWND, saves: &[crate::save_editor::Save]) -> Option<usize> {
+    // SAFETY: a popup menu made, shown and destroyed here, owned by `window`.
+    unsafe {
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return None;
+        }
+        for (i, s) in saves.iter().enumerate() {
+            let slot = if s.slot == "SARC0015" { "Autosave".to_owned() } else { s.slot.clone() };
+            let mut label = format!("{slot}  \u{00b7}  {}  \u{00b7}  {}", s.title, crate::save_editor::when(s.time));
+            if s.percent > 0.0 {
+                label.push_str(&format!("  \u{00b7}  {:.1}%", s.percent));
+            }
+            if !s.supported {
+                label.push_str("  (not supported)");
+            }
+            let text = wide(&label);
+            let flags = if s.supported { MF_STRING } else { MF_STRING | MF_GRAYED };
+            AppendMenuW(menu, flags, i + 1, text.as_ptr());
+        }
+        let mut pt = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut pt);
+        SetForegroundWindow(window);
+        let picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, 0, window, null());
+        DestroyMenu(menu);
+        (picked > 0).then(|| picked as usize - 1)
+    }
+}
+
+/// Puts the save edited in Save Garage back into its profile.
+fn apply_save_edits(window: HWND) {
+    let Some(title_dir) = require_title_data_dir(window) else { return };
+    let Result::Ok(home) = home() else { return };
+    status(window, "Taking the edited save from Save Garage...");
+    match crate::save_editor::apply(&home, &title_dir) {
+        Result::Ok(done) => {
+            refresh_profiles(window);
+            status(window, &format!("Edited {} written into \"{}\".", done.slot, done.profile));
+            say(
+                window,
+                &format!(
+                    "The edited save \"{}\" ({}) is now in the profile \"{}\" (version v{}).\n\n\
+                     Backup of the profile before the change:\n{}\n\n\
+                     Start the game and load that slot. To undo, unzip the backup over the profile's saves folder.",
+                    done.title,
+                    done.slot,
+                    done.profile,
+                    done.version,
+                    done.backup.display()
+                ),
+            );
+        }
+        Err(e) => {
+            status(window, "The edits were not applied.");
+            say(window, &e);
+        }
     }
 }
 
@@ -3436,6 +3554,8 @@ fn act(window: HWND, what: What) {
         What::ProfileFolder => return open_profile_folder(window),
         What::ProfileImportPs5 => return import_ps5_save(window),
         What::ProfileSaveGarage => return open_save_garage(window),
+        What::ProfileEditSave => return edit_save(window),
+        What::ProfileApplyEdits => return apply_save_edits(window),
         What::ModAdd => return add_mod(window),
         What::ModFolder => {
             if let Result::Ok(h) = home() {

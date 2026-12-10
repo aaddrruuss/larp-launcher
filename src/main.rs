@@ -9,12 +9,14 @@
 mod choices;
 mod gpu;
 mod ini;
+mod json;
 mod modlist;
 mod pagefile;
 mod profile_dialog;
 mod profiles;
 mod ps5_import;
 mod quality;
+mod save_editor;
 mod window;
 
 use std::collections::BTreeMap;

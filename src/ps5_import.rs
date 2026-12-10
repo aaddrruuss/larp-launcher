@@ -28,8 +28,8 @@ use crate::profiles;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-const USER: &str = "0009000000000001";
-const SCID: &str = "00000000-0000-0000-0000-00007952987a";
+pub(crate) const USER: &str = "0009000000000001";
+pub(crate) const SCID: &str = "00000000-0000-0000-0000-00007952987a";
 
 /// The converter beside larp: `<package>\bin\gta6save.exe`.
 pub fn tool(home: &Path) -> PathBuf {
@@ -54,10 +54,10 @@ pub fn has_save_garage(home: &Path) -> bool {
 }
 
 /// Starts Save Garage in a console window of its own (closing it stops
-/// Save Garage); its page opens in the browser. It runs in its portable mode:
+/// Save Garage); with `open`, its page opens in the browser. It runs in its portable mode:
 /// no SAVEGARAGE_DESKTOP, so its data stays in `tools\SaveGarage\app\data`,
 /// where its automatic updates are kept off (`config.json`).
-pub fn start_save_garage(home: &Path) -> Result<(), String> {
+pub fn start_save_garage(home: &Path, open: bool) -> Result<(), String> {
     if !has_save_garage(home) {
         return Err(format!("Save Garage is not installed:\n{}", save_garage(home).display()));
     }
@@ -67,10 +67,12 @@ pub fn start_save_garage(home: &Path) -> Result<(), String> {
     if !config.is_file() {
         let _ = std::fs::write(&config, "{\"autoUpdate\": false}\n");
     }
-    Command::new(save_garage_python(home))
-        .arg(save_garage_main(home))
-        .arg("--open")
-        .current_dir(save_garage(home))
+    let mut cmd = Command::new(save_garage_python(home));
+    cmd.arg(save_garage_main(home));
+    if open {
+        cmd.arg("--open");
+    }
+    cmd.current_dir(save_garage(home))
         .env_remove("SAVEGARAGE_DESKTOP")
         .creation_flags(CREATE_NEW_CONSOLE)
         .spawn()
@@ -86,11 +88,11 @@ pub struct Imported {
 
 /// One slot to write: its folder name and its three files.
 #[derive(Debug)]
-struct Slot {
-    name: String,
-    data: Vec<u8>,
-    header: Vec<u8>,
-    manifest: Vec<u8>,
+pub(crate) struct Slot {
+    pub(crate) name: String,
+    pub(crate) data: Vec<u8>,
+    pub(crate) header: Vec<u8>,
+    pub(crate) manifest: Vec<u8>,
 }
 
 /// Brings the saves in `inputs` into a new profile named `name`: Save
@@ -144,13 +146,34 @@ fn slots_from_exports(work: &Path, inputs: &[PathBuf]) -> Result<Vec<Slot>, Stri
     Ok(slots)
 }
 
-fn unzip(zip: &Path, to: &Path) -> bool {
-    let Some(tar) = std::env::var_os("SystemRoot")
-        .map(|r| PathBuf::from(r).join("System32").join("tar.exe"))
-        .filter(|t| t.is_file())
-    else {
-        return false;
-    };
+fn system_tar() -> Option<PathBuf> {
+    std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join("System32").join("tar.exe")).filter(|t| t.is_file())
+}
+
+/// Zips `dir\leaf` (kept as the zip's top folder) into `zip`, with
+/// Windows' own tar.
+pub(crate) fn zip_dir(dir: &Path, leaf: &str, zip: &Path) -> bool {
+    let Some(tar) = system_tar() else { return false };
+    let _ = std::fs::remove_file(zip);
+    Command::new(tar)
+        .arg("-a")
+        .arg("-c")
+        .arg("-f")
+        .arg(zip)
+        .arg("-C")
+        .arg(dir)
+        .arg(leaf)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .is_ok_and(|s| s.success())
+        && zip.is_file()
+}
+
+pub(crate) fn unzip(zip: &Path, to: &Path) -> bool {
+    let Some(tar) = system_tar() else { return false };
     Command::new(tar)
         .arg("-xf")
         .arg(zip)
@@ -184,7 +207,7 @@ fn slot_label(folder: &str) -> String {
 }
 
 /// The slot folders anywhere under `root`.
-fn find_slots(root: &Path) -> Result<Vec<Slot>, String> {
+pub(crate) fn find_slots(root: &Path) -> Result<Vec<Slot>, String> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -325,7 +348,7 @@ fn list_containers(dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for e in std::fs::read_dir(from)?.flatten() {
         let target = to.join(e.file_name());
