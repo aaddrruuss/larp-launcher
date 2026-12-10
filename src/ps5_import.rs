@@ -54,10 +54,12 @@ pub fn has_save_garage(home: &Path) -> bool {
 }
 
 /// Starts Save Garage in a console window of its own (closing it stops
-/// Save Garage); with `open`, its page opens in the browser. It runs in its portable mode:
+/// Save Garage); with `open`, its page opens in the browser. `hidden`
+/// starts it with no window at all, as the launcher's save editor does
+/// (it asks Save Garage to quit when done). It runs in its portable mode:
 /// no SAVEGARAGE_DESKTOP, so its data stays in `tools\SaveGarage\app\data`,
 /// where its automatic updates are kept off (`config.json`).
-pub fn start_save_garage(home: &Path, open: bool) -> Result<(), String> {
+pub fn start_save_garage(home: &Path, open: bool, hidden: bool) -> Result<(), String> {
     crate::save_garage_bundle::ensure(home)?;
     let data = save_garage(home).join("app").join("data");
     let _ = std::fs::create_dir_all(&data);
@@ -72,7 +74,7 @@ pub fn start_save_garage(home: &Path, open: bool) -> Result<(), String> {
     }
     cmd.current_dir(save_garage(home))
         .env_remove("SAVEGARAGE_DESKTOP")
-        .creation_flags(CREATE_NEW_CONSOLE)
+        .creation_flags(if hidden { CREATE_NO_WINDOW } else { CREATE_NEW_CONSOLE })
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("Save Garage did not start: {e}"))

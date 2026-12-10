@@ -13,6 +13,7 @@ mod json;
 mod mission_replay;
 mod modlist;
 mod pagefile;
+mod editor_dialog;
 mod profile_dialog;
 mod profiles;
 mod ps5_import;
