@@ -18,6 +18,9 @@ It sets larp's start options (display, upscaling, engine switches, game options)
   - *Game & Cache*: game executable, skip intro, auto-preload of pipelines, button prompts, controls, DualSense triggers, cache tools.
   - *Advanced (.ini)*: every key of larp's `settings.ini` (what the in-game F10 menu writes), with its allowed values.
 - **Profiles**: separate save folders for separate playthroughs, swapped into the game's save folder.
+  - **SAVE GARAGE / IMPORT PS5**: get a save off a normal PS5 over the home network with [Save Garage](https://github.com/NotHGM/save-garage) (built in), and import Save Garage exports or a decrypted PS5 save (a GarlicSaves zip) as a new profile. Every save is checked before it is written.
+  - **EDIT SAVE / APPLY EDITS**: edit a profile's story save in Save Garage's editor (money, guns, garage, wardrobe, map fog, collectibles, cheats...) and put it back as the slot's newest version, with the profile zipped into `backups\saves` first.
+  - **REPLAY**: a list of the story missions there is a save for, from every profile and larp's mission history; picking one makes a profile that starts there. The mission history needs a larp build that keeps it (`saves\_history`); without one, the list holds the profiles' own saves.
 - **Mods**: the `.dll` / `.asi` mods larp loads from `mods\`.
   - Turn each mod **on or off**. A mod that is off waits in `mods\disabled\`, which larp does not load.
   - **Load order**: move a mod up or down. larp loads mods in file-name order, so the enabled ones get a `01-`, `02-`, … prefix.
@@ -34,7 +37,7 @@ The launcher is a drop-in for larp's `series-x.cmd` / `series-s.cmd`. It uses th
 - Windows 10 or 11 (x64).
 - A working larp package: the full `Larp\` folder (with `configure.cmd`, `series-x.cmd`, `options.ini` and `bin\`), not just `larp.exe`. See larp's [setup guide](https://github.com/gamingwithhomie/larp/blob/main/docs/setup-and-quickstart.md).
 - Your own unpacked copy of the game (the folder with `game_scarlett_master.exe`).
-- Tested with larp **v1.1.6-amd** and **v1.2.4-amd** ([LarpCity](https://github.com/larpcity/larp)).
+- Tested with larp **v1.1.6-amd**, **v1.2.4-amd** and **v1.3.1-amd** (release/amd-v1.3.1) ([LarpCity](https://github.com/larpcity/larp)).
 - Nothing to install and no administrator rights. The phone and TV mods also need the Microsoft Edge WebView2 Runtime, which Windows 11 already has.
 
 ### Steps
