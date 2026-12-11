@@ -6,6 +6,7 @@
 
 #![windows_subsystem = "windows"]
 
+mod bonus;
 mod choices;
 mod gpu;
 mod ini;

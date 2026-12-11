@@ -33,7 +33,7 @@ use windows_sys::Win32::UI::Shell::{SHCreateMemStream, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::choices::{
-    CAPS, CONTROL_MODES, Choices, DISPLAY_MODES, KEY_FG, KEY_FG_BY, KEY_MODE, KEY_RESOLUTION, KEY_SHARPEN,
+    BONUSES, CAPS, CONTROL_MODES, Choices, DISPLAY_MODES, KEY_FG, KEY_FG_BY, KEY_MODE, KEY_RESOLUTION, KEY_SHARPEN,
     KEY_TEXTURES, KEY_UPSCALER, OUTPUT_RESOLUTIONS, PROMPT_STYLES, RT_KEYS, RT_PRESETS, SAFE_WAIT_MS, STREAM_BUDGETS,
     THREAD_PROFILES, TIERS, extra, is_non_16_9, primary_monitor_size,
 };
@@ -55,6 +55,11 @@ static CACHE_CLEAR_RESULT: Mutex<Option<CacheClearReport>> = Mutex::new(None);
 /// Background `larp zip-logs` finished.
 const ZIP_DONE: u32 = WM_APP + 5;
 static ZIP_RESULT: Mutex<Option<Result<String, String>>> = Mutex::new(None);
+/// APPLY BONUS SUPPORT: a step (its text in BONUS_STEP_TEXT), then the end.
+const BONUS_STEP: u32 = WM_APP + 6;
+const BONUS_DONE: u32 = WM_APP + 7;
+static BONUS_STEP_TEXT: Mutex<String> = Mutex::new(String::new());
+static BONUS_RESULT: Mutex<Option<Result<String, String>>> = Mutex::new(None);
 
 /// larp's AMD branch, opened in the browser by its button (no network
 /// access from the launcher itself).
@@ -235,6 +240,8 @@ enum What {
     PerfOverlay,
     Controls,
     DsTriggers,
+    Bonus,
+    BonusApply,
     EditIni,
     Warm,
     EditControls,
@@ -379,6 +386,8 @@ const WIDGETS: &[Widget] = &[
     game_cell(What::PerfOverlay, Kind::Switch, "Performance overlay", 698, 202, "larp's frame-time overlay from the start (LARP_PERF_OVERLAY=1). F9 shows the panel any time."),
     game_cell(What::Controls, Kind::Dropdown, "Controls", 260, 244, "LARP_CONTROLS: mouse & keyboard until a pad is used, mouse & keyboard only, or pad only (no raw mouse capture)."),
     game_cell(What::DsTriggers, Kind::Switch, "DualSense adaptive triggers", 698, 244, "Adaptive triggers on a DualSense over USB or Bluetooth (LARP_DS_TRIGGERS)."),
+    game_cell(What::Bonus, Kind::Dropdown, "Bonus add-ons", 260, 286, "Add-ons the game sees as owned (LARP_OWNED): the Ultimate Edition Upgrade and/or the Vice City Pack. Needs a larp.exe with bonus support (APPLY BONUS SUPPORT)."),
+    button(What::BonusApply, GAME, "APPLY BONUS SUPPORT", [698, 286, 418, 40], "Downloads larp's source of this build (BUILD.txt) from GitHub, adds bonus support and rebuilds bin\\larp.exe; the build log goes to logs\\bonus-build.log (the old one is kept as larp.exe.original). Needs internet, Git, Rust and the VS C++ Build Tools. Not needed when the readout says SUPPORTED."),
     button(What::EditIni, GAME, "EDIT SETTINGS.INI", [260, 452, 274, 40], "Opens larp's settings.ini for the game (the F10 menu's options with their comments)."),
     button(What::Warm, GAME, "PRELOAD PIPELINES", [551, 452, 274, 40], "A preload run (LARP_PRELOAD=1): the game window opens, larp makes every pipeline earlier runs listed, saves them and closes. The next start's menu hold is short."),
     button(What::EditControls, GAME, "EDIT CONTROLS.INI", [842, 452, 274, 40], "Opens controls.ini (mouse sensitivity, inversion, key binds); made from controls.example.ini when missing."),
@@ -729,6 +738,7 @@ fn values_for(what: What, s: &State) -> (Vec<String>, usize) {
         What::Threads => from(&THREAD_PROFILES, c.threads),
         What::Prompts => from(&PROMPT_STYLES, c.prompts),
         What::Controls => from(&CONTROL_MODES, c.controls),
+        What::Bonus => from(&BONUSES, c.bonus),
         What::HomeProfile => {
             if s.profiles.is_empty() {
                 return (vec!["Default".to_owned()], 0);
@@ -819,6 +829,7 @@ fn choose_for(what: What, at: usize, s: &mut State) {
         What::Threads => c.threads = at.min(THREAD_PROFILES.len() - 1),
         What::Prompts => c.prompts = at.min(PROMPT_STYLES.len() - 1),
         What::Controls => c.controls = at.min(CONTROL_MODES.len() - 1),
+        What::Bonus => c.bonus = at.min(BONUSES.len() - 1),
         What::HomeProfile => {
             if let Some(p) = profiles_now.get(at) {
                 c.save_profile = if p.is_default { String::new() } else { p.name.clone() };
@@ -1736,6 +1747,13 @@ fn draw_settings_help(c: &Canvas, s: &State, active_idx: Option<usize>) {
         What::PipelineWait => ("ENV", format!("LARP_PIPELINE_WAIT_MS={}", if ch.pipeline_wait { SAFE_WAIT_MS } else { "0" }), DIM),
         What::Prompts => ("ENV", format!("LARP_PROMPTS={}", PROMPT_STYLES[ch.prompts.min(3)].0), GOOD),
         What::Controls => ("ENV", format!("LARP_CONTROLS={}", CONTROL_MODES[ch.controls.min(2)].0), GOOD),
+        What::Bonus | What::BonusApply => {
+            if bonus_support() {
+                ("LARP.EXE", "Bonus support: SUPPORTED".into(), GOOD)
+            } else {
+                ("LARP.EXE", "No bonus support: APPLY first".into(), AMBER)
+            }
+        }
         What::ToolsPagefile => (
             "ACTIVE",
             format!("{} / 32 GB+ rec.", s.pagefile.live_gb_text()),
@@ -3554,6 +3572,72 @@ fn edit_controls_ini(window: HWND) {
     status(window, "controls.ini opened in Notepad.");
 }
 
+/// Whether bin\larp.exe reads `LARP_OWNED` (a scan of the file, kept until
+/// its size or time changes).
+fn bonus_support() -> bool {
+    static SEEN: Mutex<Option<(u64, std::time::SystemTime, bool)>> = Mutex::new(None);
+    let exe = crate::larp_exe();
+    let Result::Ok(meta) = std::fs::metadata(&exe) else { return false };
+    let stamp = (meta.len(), meta.modified().unwrap_or(std::time::UNIX_EPOCH));
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((len, time, ok)) = *seen
+        && (len, time) == stamp
+    {
+        return ok;
+    }
+    let ok = crate::bonus::supported(&exe);
+    *seen = Some((stamp.0, stamp.1, ok));
+    ok
+}
+
+/// APPLY BONUS SUPPORT: rebuilds larp.exe after asking (crate::bonus).
+fn apply_bonus(window: HWND) {
+    if with(|s| s.progress.is_some()).unwrap_or(false) || BUSY.load(Ordering::Acquire) {
+        return say(window, "Wait until what is running has ended.");
+    }
+    let (text, force) = if bonus_support() {
+        ("This larp.exe already has bonus support: pick the add-ons in Bonus add-ons.\n\nRebuild it anyway?", true)
+    } else {
+        ("Add bonus support to bin\\larp.exe?\n\nThe launcher downloads larp's source of this build from GitHub, adds the support and rebuilds larp.exe (several minutes; Git is installed through WinGet when missing). The current larp.exe is kept as bin\\larp.exe.original.\n\nNeeds internet, Git, Rust (rustup) and the Visual Studio C++ Build Tools. Close the game first.", false)
+    };
+    // SAFETY: a Yes/No box over our window.
+    let go = unsafe {
+        MessageBoxW(
+            window,
+            wide(text).as_ptr(),
+            wide("LARP Launcher - Bonus support").as_ptr(),
+            MB_YESNO | MB_ICONQUESTION | if force { MB_DEFBUTTON2 } else { 0 },
+        )
+    } == IDYES;
+    if go {
+        run_bonus(window);
+    }
+}
+
+/// crate::bonus::apply on a worker thread, its steps in the status line.
+fn run_bonus(window: HWND) {
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let Result::Ok(home) = home() else {
+        BUSY.store(false, Ordering::Release);
+        return;
+    };
+    status(window, "Bonus support: starting...");
+    let hwnd = window as usize;
+    std::thread::spawn(move || {
+        let step = |text: &str| {
+            *BONUS_STEP_TEXT.lock().unwrap_or_else(|e| e.into_inner()) = text.to_owned();
+            // SAFETY: our progress message to our own window.
+            unsafe { PostMessageW(hwnd as HWND, BONUS_STEP, 0, 0) };
+        };
+        let res = crate::bonus::apply(&home, &step);
+        *BONUS_RESULT.lock().unwrap_or_else(|e| e.into_inner()) = Some(res);
+        // SAFETY: our completion message to our own window.
+        unsafe { PostMessageW(hwnd as HWND, BONUS_DONE, 0, 0) };
+    });
+}
+
 /// `larp zip-logs` on a worker thread (its zip lands in logs\).
 fn zip_logs(window: HWND) {
     if BUSY.swap(true, Ordering::AcqRel) {
@@ -3682,6 +3766,7 @@ fn act(window: HWND, what: What) {
         What::ZipLogs => return zip_logs(window),
         What::EditIni => return edit_settings_ini(window),
         What::EditControls => return edit_controls_ini(window),
+        What::BonusApply => return apply_bonus(window),
         What::LarpPage => {
             if shell_open(window, LARP_PAGE) {
                 status(window, "Opened larp's amd-test commits in your browser.");
@@ -4072,6 +4157,28 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
                 }
             }
             refresh_cache(window);
+            0
+        }
+        BONUS_STEP => {
+            let text = BONUS_STEP_TEXT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            status(window, &format!("Bonus support: {text}"));
+            0
+        }
+        BONUS_DONE => {
+            BUSY.store(false, Ordering::Release);
+            if let Some(res) = BONUS_RESULT.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                match res {
+                    Result::Ok(text) => {
+                        status(window, "Bonus support added to larp.exe.");
+                        say(window, &text);
+                    }
+                    Result::Err(e) => {
+                        status(window, "Bonus support failed.");
+                        say(window, &format!("Bonus support failed:\n{e}"));
+                    }
+                }
+            }
+            again(window);
             0
         }
         ZIP_DONE => {

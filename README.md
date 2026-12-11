@@ -15,7 +15,7 @@ It sets larp's start options (display, upscaling, engine switches, game options)
   - *Display & Output*: resolution, HDR10, frame rate, display mode, console target (Series X / S).
   - *Upscaling & Quality*: upscaler tier and engine (FSR 4 / FSR 3.1 / DittoSR / DLSS), sharpening, frame generation, ray-traced shadows, texture detail.
   - *Engine & Memory*: presets (Recommended / Safe mode / Defaults), compile threads, stream budget, renderer switches, logs, pagefile helper, and **launch overrides**: any `LARP_NAME=value` passed to larp. Every variable is explained in **[OVERRIDES.md](OVERRIDES.md)**.
-  - *Game & Cache*: game executable, skip intro, auto-preload of pipelines, button prompts, controls, DualSense triggers, cache tools.
+  - *Game & Cache*: game executable, skip intro, auto-preload of pipelines, button prompts, controls, DualSense triggers, bonus add-ons (Ultimate Edition Upgrade, Vice City Pack: `LARP_OWNED`), cache tools. **APPLY BONUS SUPPORT** gives a larp.exe without it that support: on that click only, the launcher downloads larp's source of the build in `BUILD.txt` from GitHub and rebuilds `bin\larp.exe` (old one kept as `bin\larp.exe.original`; needs Rust and the VS C++ Build Tools, and Git, installed through WinGet when missing).
   - *Advanced (.ini)*: every key of larp's `settings.ini` (what the in-game F10 menu writes), with its allowed values.
 - **Profiles**: separate save folders for separate playthroughs, swapped into the game's save folder.
   - **SAVE GARAGE / IMPORT PS5**: get a save off a normal PS5 over the home network with [Save Garage](https://github.com/NotHGM/save-garage) (built in), and import Save Garage exports or a decrypted PS5 save (a GarlicSaves zip) as a new profile. Every save is checked before it is written.
@@ -26,7 +26,7 @@ It sets larp's start options (display, upscaling, engine switches, game options)
   - **Load order**: move a mod up or down. larp loads mods in file-name order, so the enabled ones get a `01-`, `02-`, … prefix.
   - **Add** a mod. Files beside it with the same name, such as its `.ini`, are copied too.
   - **Remove** a mod (to the Recycle Bin), and open its **settings** file.
-- **Portable**: everything stays beside the executable (`launcher.txt`, `logs\`, `cache\`, `data\`). Nothing is written to `%LOCALAPPDATA%`, and the launcher never goes online by itself.
+- **Portable**: everything stays beside the executable (`launcher.txt`, `logs\`, `cache\`, `data\`). Nothing is written to `%LOCALAPPDATA%`, and the launcher never goes online by itself (only APPLY BONUS SUPPORT, when pressed, downloads larp's source).
 
 ## Getting started (with a normal larp install)
 

@@ -45,6 +45,25 @@ pub const PROMPT_STYLES: [(&str, &str); 4] =
     [("auto", "Auto (by controller)"), ("xbox", "Xbox"), ("playstation", "PlayStation"), ("keys", "Keyboard keys")];
 pub const CONTROL_MODES: [(&str, &str); 3] =
     [("auto", "Auto (KB+M until a pad)"), ("mnk", "Mouse & keyboard"), ("pad", "Gamepad only")];
+/// The add-ons the game sees as owned (`LARP_OWNED`, store ids; `none`
+/// owns nothing and keeps larp from reading options.ini `licenses`).
+pub const BONUSES: [(&str, &str); 4] = [
+    ("none", "Off"),
+    ("all", "All (Ultimate + Vice City Pack)"),
+    ("ultimate", "Ultimate Edition Upgrade"),
+    ("vcp", "Vice City Pack"),
+];
+
+/// `LARP_OWNED` for a [`BONUSES`] index: the Ultimate Edition Upgrade is
+/// 9PN4LLBR8RCH, the Vice City Pack 9PLVSSH8849X.
+pub fn owned_ids(bonus: usize) -> &'static str {
+    match BONUSES.get(bonus).map_or("none", |(k, _)| *k) {
+        "all" => "9PN4LLBR8RCH,9PLVSSH8849X",
+        "ultimate" => "9PN4LLBR8RCH",
+        "vcp" => "9PLVSSH8849X",
+        _ => "none",
+    }
+}
 /// Ray-traced shadow presets over the four `rt_*` keys:
 /// (label, directional, local, lod lights, dynamic).
 pub const RT_PRESETS: [(&str, &str, &str, &str, &str); 4] = [
@@ -103,6 +122,8 @@ pub struct Choices {
     pub perf_overlay: bool,
     pub controls: usize,
     pub ds_triggers: bool,
+    /// Index of [`BONUSES`] (`LARP_OWNED`).
+    pub bonus: usize,
     pub save_profile: String,
     /// `LARP_NAME=value` settings with `;` between them, over all others.
     pub extra: String,
@@ -135,6 +156,7 @@ impl Default for Choices {
             perf_overlay: false,
             controls: 0,
             ds_triggers: true,
+            bonus: 0,
             save_profile: String::new(),
             extra: String::new(),
             ini: BTreeMap::new(),
@@ -312,6 +334,7 @@ impl Choices {
         c.perf_overlay = on("perf_overlay", c.perf_overlay);
         c.controls = idx("controls", &CONTROL_MODES, c.controls);
         c.ds_triggers = on("ds_triggers", c.ds_triggers);
+        c.bonus = idx("bonus", &BONUSES, c.bonus);
         c.save_profile = own.get("save_profile").cloned().unwrap_or_default();
         c.extra = own.get("extra").cloned().unwrap_or_default();
         c
@@ -341,6 +364,7 @@ impl Choices {
             ("perf_overlay", bit(self.perf_overlay)),
             ("controls", key(&CONTROL_MODES, self.controls)),
             ("ds_triggers", bit(self.ds_triggers)),
+            ("bonus", key(&BONUSES, self.bonus)),
             ("save_profile", self.save_profile.as_str()),
             ("extra", self.extra.as_str()),
         ];
@@ -359,6 +383,7 @@ impl Choices {
         set("LARP_PROMPTS", PROMPT_STYLES[self.prompts.min(PROMPT_STYLES.len() - 1)].0);
         set("LARP_CONTROLS", CONTROL_MODES[self.controls.min(CONTROL_MODES.len() - 1)].0);
         set("LARP_TRAINER", "1");
+        set("LARP_OWNED", owned_ids(self.bonus));
         set("LARP_DISPLAY_MODE", DISPLAY_MODES[self.display_mode.min(2)].0);
         if self.fsr3 {
             set("LARP_FSR_VERSION", "3");
