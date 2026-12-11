@@ -64,6 +64,52 @@ pub fn owned_ids(bonus: usize) -> &'static str {
         _ => "none",
     }
 }
+/// The Online page's modes: off, host a game, or join a host's.
+pub const ONLINE_MODES: [(&str, &str); 3] = [("off", "Off (play alone)"), ("host", "Host a game"), ("join", "Join a friend")];
+/// Co-op's UDP port when none is typed.
+pub const ONLINE_PORT: &str = "7790";
+/// The keys that can open co-op's menu in game (`LARPCOOP_MENU_KEY`; the mod's
+/// `coop/src/keys.rs` knows the same names), with what larp already does with some.
+pub const ONLINE_KEYS: [(&str, &str); 35] = [
+    ("F11", "F11 (free)"),
+    ("F12", "F12 (free)"),
+    ("F1", "F1"),
+    ("F2", "F2"),
+    ("F3", "F3"),
+    ("F4", "F4"),
+    ("F5", "F5 (larp: on-foot mode)"),
+    ("F6", "F6 (larp: mouse capture)"),
+    ("F7", "F7 (larp: first person)"),
+    ("F8", "F8 (larp: wheel auto-center)"),
+    ("F9", "F9 (larp: performance panel)"),
+    ("F10", "F10 (larp: settings menu)"),
+    ("Insert", "Insert"),
+    ("Delete", "Delete"),
+    ("Home", "Home"),
+    ("End", "End"),
+    ("PageUp", "Page Up"),
+    ("PageDown", "Page Down"),
+    ("Pause", "Pause"),
+    ("ScrollLock", "Scroll Lock"),
+    ("NumPad0", "Numpad 0"),
+    ("NumPad1", "Numpad 1"),
+    ("NumPad2", "Numpad 2"),
+    ("NumPad3", "Numpad 3"),
+    ("NumPad4", "Numpad 4"),
+    ("NumPad5", "Numpad 5"),
+    ("NumPad6", "Numpad 6"),
+    ("NumPad7", "Numpad 7"),
+    ("NumPad8", "Numpad 8"),
+    ("NumPad9", "Numpad 9"),
+    ("NumPadMultiply", "Numpad *"),
+    ("NumPadAdd", "Numpad +"),
+    ("NumPadSubtract", "Numpad -"),
+    ("NumPadDecimal", "Numpad ."),
+    ("NumPadDivide", "Numpad /"),
+];
+/// The longest name co-op sends (bytes).
+pub const ONLINE_NAME_MAX: usize = 16;
+
 /// Ray-traced shadow presets over the four `rt_*` keys:
 /// (label, directional, local, lod lights, dynamic).
 pub const RT_PRESETS: [(&str, &str, &str, &str, &str); 4] = [
@@ -129,6 +175,16 @@ pub struct Choices {
     pub extra: String,
     /// larp's settings.ini as it is to be (key -> value).
     pub ini: BTreeMap<String, String>,
+    /// Index of [`ONLINE_MODES`].
+    pub online: usize,
+    /// The name the other player sees.
+    pub online_name: String,
+    /// Join: the host's address (`IP`, `IP:port` or a host name).
+    pub online_peer: String,
+    /// Host: the UDP port to open; join: the host's when the address has none.
+    pub online_port: String,
+    /// Index of [`ONLINE_KEYS`]: the key that opens co-op's menu in game.
+    pub online_key: usize,
 }
 
 impl Default for Choices {
@@ -160,6 +216,11 @@ impl Default for Choices {
             save_profile: String::new(),
             extra: String::new(),
             ini: BTreeMap::new(),
+            online: 0,
+            online_name: String::new(),
+            online_peer: String::new(),
+            online_port: ONLINE_PORT.into(),
+            online_key: 0,
         }
     }
 }
@@ -337,7 +398,70 @@ impl Choices {
         c.bonus = idx("bonus", &BONUSES, c.bonus);
         c.save_profile = own.get("save_profile").cloned().unwrap_or_default();
         c.extra = own.get("extra").cloned().unwrap_or_default();
+        c.online = idx("online", &ONLINE_MODES, c.online);
+        c.online_name = own.get("online_name").map(|n| online_name(n)).unwrap_or_default();
+        c.online_peer = own.get("online_peer").map(|p| p.trim().to_owned()).unwrap_or_default();
+        c.online_key = idx("online_key", &ONLINE_KEYS, c.online_key);
+        if let Some(p) = own.get("online_port").filter(|p| online_port(p).is_some()) {
+            c.online_port = p.trim().to_owned();
+        }
         c
+    }
+
+    /// Whether this run plays online (host or join).
+    pub fn online_on(&self) -> bool {
+        self.online > 0
+    }
+
+    /// The name of the key that opens co-op's menu (`F11`, `PageUp`, ...).
+    pub fn online_key_name(&self) -> &'static str {
+        ONLINE_KEYS.get(self.online_key).map_or(ONLINE_KEYS[0].0, |(k, _)| *k)
+    }
+
+    /// Whether this run hosts.
+    pub fn online_hosts(&self) -> bool {
+        ONLINE_MODES.get(self.online).is_some_and(|(k, _)| *k == "host")
+    }
+
+    /// Why the online choices cannot start a run, if they cannot.
+    pub fn online_problem(&self) -> Option<&'static str> {
+        if !self.online_on() {
+            return None;
+        }
+        if !self.mods {
+            return Some("Online play is a mod: turn Mods on (Settings > Engine & Memory) or turn Online off.");
+        }
+        if online_port(&self.online_port).is_none() {
+            return Some("The online port must be a number from 1 to 65535.");
+        }
+        if !self.online_hosts() && self.online_peer.trim().is_empty() {
+            return Some("Type the host's address on the Online page (the IP your friend gives you).");
+        }
+        None
+    }
+
+    /// The co-op mod's settings for this run (`LARPCOOP_*`; not `LARP_*`, which larp
+    /// counts in its shader cache's key). Empty when online is off.
+    pub fn online_env(&self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        if !self.online_on() {
+            return out;
+        }
+        let mut set = |k: &str, v: &str| {
+            out.insert(k.to_owned(), v.to_owned());
+        };
+        set("LARPCOOP", "on");
+        set("LARPCOOP_ROLE", if self.online_hosts() { "host" } else { "guest" });
+        set("LARPCOOP_PORT", online_port(&self.online_port).unwrap_or(ONLINE_PORT));
+        if !self.online_hosts() {
+            set("LARPCOOP_PEER", self.online_peer.trim());
+        }
+        set("LARPCOOP_MENU_KEY", self.online_key_name());
+        let name = online_name(&self.online_name);
+        if !name.is_empty() {
+            set("LARPCOOP_NAME", &name);
+        }
+        out
     }
 
     /// The launcher's own file.
@@ -367,6 +491,11 @@ impl Choices {
             ("bonus", key(&BONUSES, self.bonus)),
             ("save_profile", self.save_profile.as_str()),
             ("extra", self.extra.as_str()),
+            ("online", key(&ONLINE_MODES, self.online)),
+            ("online_name", self.online_name.as_str()),
+            ("online_peer", self.online_peer.as_str()),
+            ("online_port", self.online_port.as_str()),
+            ("online_key", key(&ONLINE_KEYS, self.online_key)),
         ];
         all.iter().map(|(k, v)| format!("{k}={}\n", v.replace(['\r', '\n'], " "))).collect()
     }
@@ -420,6 +549,25 @@ impl Choices {
         out.extend(extra(&self.extra));
         out
     }
+}
+
+/// A name as co-op sends it: at most [`ONLINE_NAME_MAX`] bytes, cut on a character's
+/// edge, no control characters, no `=` (the launcher's file is `key=value`).
+pub fn online_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.trim().chars().filter(|c| !c.is_control() && *c != '=') {
+        if out.len() + c.len_utf8() > ONLINE_NAME_MAX {
+            break;
+        }
+        out.push(c);
+    }
+    out.trim_end().to_owned()
+}
+
+/// The port typed, if it is one.
+pub fn online_port(text: &str) -> Option<&str> {
+    let t = text.trim();
+    t.parse::<u16>().ok().filter(|&p| p != 0).map(|_| t)
 }
 
 /// The settings typed in: `LARP_` names only; split by `;`, a new line, or a

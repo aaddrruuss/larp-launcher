@@ -35,7 +35,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::choices::{
     BONUSES, CAPS, CONTROL_MODES, Choices, DISPLAY_MODES, KEY_FG, KEY_FG_BY, KEY_MODE, KEY_RESOLUTION, KEY_SHARPEN,
     KEY_TEXTURES, KEY_UPSCALER, OUTPUT_RESOLUTIONS, PROMPT_STYLES, RT_KEYS, RT_PRESETS, SAFE_WAIT_MS, STREAM_BUDGETS,
-    THREAD_PROFILES, TIERS, extra, is_non_16_9, primary_monitor_size,
+    ONLINE_KEYS, ONLINE_MODES, THREAD_PROFILES, TIERS, extra, is_non_16_9, primary_monitor_size,
 };
 use crate::gpu::{AdapterInfo, GpuVendor};
 use crate::ini::IniKey;
@@ -72,6 +72,10 @@ struct CacheClearReport {
 const MOUSE_LEAVE: u32 = 0x2a3;
 const EXE: i32 = 100;
 const EXTRA: i32 = 101;
+/// The Online page's fields.
+const ONLINE_NAME: i32 = 102;
+const ONLINE_PEER: i32 = 103;
+const ONLINE_PORT: i32 = 104;
 
 const WIDTH: i32 = 1152;
 const HEIGHT: i32 = 648;
@@ -141,10 +145,11 @@ enum Tab {
     Settings,
     Profiles,
     Mods,
+    Online,
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [Tab::Play, Tab::Settings, Tab::Profiles, Tab::Mods];
+    const ALL: [Tab; 5] = [Tab::Play, Tab::Settings, Tab::Profiles, Tab::Mods, Tab::Online];
 
     fn prev(self) -> Tab {
         let i = Self::ALL.iter().position(|&t| t == self).unwrap_or(0);
@@ -182,6 +187,7 @@ enum What {
     TabSettings,
     TabProfiles,
     TabMods,
+    TabOnline,
     GpuSelect,
     Minimize,
     Close,
@@ -269,6 +275,11 @@ enum What {
     ModToggle,
     ModConfig,
     ModRemove,
+    // Online tab
+    OnlineMode,
+    OnlineKey,
+    OnlineCopy,
+    OnlineLog,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -327,6 +338,7 @@ const WIDGETS: &[Widget] = &[
     Widget { what: What::TabSettings, scope: Scope::Global, kind: Kind::Tab, label: "SETTINGS", help: "Display, upscaling, engine switches, game options, caches and every settings.ini key.", at: [306, 0, 124, 46] },
     Widget { what: What::TabProfiles, scope: Scope::Global, kind: Kind::Tab, label: "PROFILES", help: "Separate save folders for separate playthroughs (swapped into data\\7952987A\\saves).", at: [430, 0, 124, 46] },
     Widget { what: What::TabMods, scope: Scope::Global, kind: Kind::Tab, label: "MODS", help: "The mods larp loads from mods\\: turn them on or off, set their load order, add or remove them.", at: [554, 0, 104, 46] },
+    Widget { what: What::TabOnline, scope: Scope::Global, kind: Kind::Tab, label: "ONLINE", help: "Play together: host a game or join a friend's. The other player only needs this launcher (any larp build), not the same one.", at: [658, 0, 118, 46] },
     Widget { what: What::GpuSelect, scope: Scope::Global, kind: Kind::GpuPill, label: "GPU", help: "Detected graphics card (vendor defaults follow it; click to switch on multi-GPU PCs).", at: [794, 0, 270, 46] },
     Widget { what: What::Minimize, scope: Scope::Global, kind: Kind::WinBtn, label: "\u{2014}", help: "Minimize launcher.", at: [1064, 0, 44, 46] },
     Widget { what: What::Close, scope: Scope::Global, kind: Kind::WinBtn, label: "\u{2715}", help: "Save settings and close launcher.", at: [1108, 0, 44, 46] },
@@ -413,6 +425,11 @@ const WIDGETS: &[Widget] = &[
     button(What::ModToggle, Scope::Tab(Tab::Mods), "ON / OFF", [756, 493, 96, 36], "Turns the selected mod on or off (off: moved to mods\\disabled\\, which larp does not load)."),
     button(What::ModConfig, Scope::Tab(Tab::Mods), "SETTINGS", [860, 493, 100, 36], "Opens the selected mod's settings file (its .ini / .json / .txt; the TV mod: its channels)."),
     button(What::ModRemove, Scope::Tab(Tab::Mods), "REMOVE", [968, 493, 96, 36], "Sends the selected mod and its files to the Recycle Bin."),
+    // --- Online tab ---
+    Widget { what: What::OnlineMode, scope: Scope::Tab(Tab::Online), kind: Kind::Dropdown, label: "Online mode", help: "Off: larp runs alone (the co-op mod is taken out of bin\\mods). Host: your game waits for a friend on the UDP port. Join: your game connects to the host's address.", at: [76, 124, 560, 48] },
+    Widget { what: What::OnlineKey, scope: Scope::Tab(Tab::Online), kind: Kind::Dropdown, label: "Co-op menu key", help: "The key that opens the co-op menu in game (status, your friend, teleport to them). larp already uses F5 to F10 (F7: first person), so F11 is the default. Each player picks their own.", at: [76, 174, 560, 48] },
+    button(What::OnlineCopy, Scope::Tab(Tab::Online), "COPY MY ADDRESS", [76, 392, 272, 36], "Copies this PC's home-network address and port, to send to the friend who joins (over the internet: your public IP, or your VPN address)."),
+    button(What::OnlineLog, Scope::Tab(Tab::Online), "OPEN CO-OP LOG", [364, 392, 272, 36], "Opens logs\\coop.log: what the co-op mod did in the last online run (found the game, connected, why not)."),
 ];
 
 // Mods list geometry inside Tab::Mods (as the profiles list).
@@ -652,6 +669,12 @@ fn values_for(what: What, s: &State) -> (Vec<String>, usize) {
     let c = &s.choices;
     let fixed = |names: Vec<String>, at: usize| (names, at);
     let from = |list: &[(&str, &str)], at: usize| fixed(list.iter().map(|(_, n)| (*n).to_owned()).collect(), at.min(list.len() - 1));
+    if what == What::OnlineMode {
+        return from(&ONLINE_MODES, c.online);
+    }
+    if what == What::OnlineKey {
+        return from(&ONLINE_KEYS, c.online_key);
+    }
     let with_custom = |mut names: Vec<String>, at: Option<usize>, now: &str| match at {
         Some(at) => (names, at),
         None => {
@@ -761,6 +784,25 @@ fn choose_for(what: What, at: usize, s: &mut State) {
     let keys = s.ini_keys.clone();
     let profiles_now = s.profiles.clone();
     let c = &mut s.choices;
+    if what == What::OnlineMode {
+        c.online = at.min(ONLINE_MODES.len() - 1);
+        s.status = match c.online {
+            0 => "Online off: larp runs alone.".to_owned(),
+            1 => "Online: you host. Send your address to your friend, then LAUNCH.".to_owned(),
+            _ => "Online: you join. Type the host's address, then LAUNCH.".to_owned(),
+        };
+        return;
+    }
+    if what == What::OnlineKey {
+        c.online_key = at.min(ONLINE_KEYS.len() - 1);
+        let key = ONLINE_KEYS[c.online_key];
+        s.status = if key.1.contains("larp:") {
+            format!("{} also does something in larp: both happen when you press it.", key.0)
+        } else {
+            format!("{} opens the co-op menu in game.", key.0)
+        };
+        return;
+    }
     match what {
         What::Fsr => {
             if at == 0 {
@@ -907,6 +949,7 @@ fn usable(what: What, c: &Choices, has_progress: bool) -> bool {
         What::ProfileEditSave | What::ProfileReplay => !busy,
         What::ProfileRename | What::ProfileDelete => !busy && !profiles::is_default_name(&c.save_profile),
         What::HomePlay | What::DockPlay => !busy || has_progress,
+        What::OnlineMode | What::OnlineKey => !busy,
         What::Warm | What::ClearCaches | What::ZipLogs => !busy,
         What::ModUp | What::ModDown | What::ModToggle | What::ModConfig | What::ModRemove => {
             with_mods_selection(what)
@@ -1126,6 +1169,7 @@ fn tab_of(what: What) -> Option<Tab> {
         What::TabSettings => Some(Tab::Settings),
         What::TabProfiles => Some(Tab::Profiles),
         What::TabMods => Some(Tab::Mods),
+        What::TabOnline => Some(Tab::Online),
         _ => None,
     }
 }
@@ -1326,7 +1370,7 @@ fn draw_status_strip(c: &Canvas, s: &State, idx: usize, area: [i32; 4]) {
         .map(|i| &WIDGETS[i])
         .filter(|w| {
             !matches!(w.what, What::HomeStatusArea | What::DockStatusArea)
-                && (w.scope == Scope::Global || matches!(s.tab, Tab::Play | Tab::Profiles | Tab::Mods))
+                && (w.scope == Scope::Global || matches!(s.tab, Tab::Play | Tab::Profiles | Tab::Mods | Tab::Online))
         })
         .map(|w| w.help);
 
@@ -2357,6 +2401,150 @@ fn draw_mods(c: &Canvas, s: &State) {
     }
 }
 
+/// The Online page: the mode, the name, the host's address and port, and how to play.
+fn draw_online(c: &Canvas, s: &State) {
+    c.fill_rect_argb([0, TOP_H, WIDTH, DOCK_Y - TOP_H], STAGE_BG_ARGB);
+    let ch = &s.choices;
+
+    c.text("ONLINE", [76, 66, 360, 22], 13, 700, ACCENT, LINE);
+    let (sub, sub_col) = match ch.online_problem() {
+        Some(problem) => (problem.to_owned(), AMBER),
+        None if !ch.online_on() => ("Off: larp runs alone. Pick Host or Join to play with a friend.".to_owned(), DIM),
+        None if ch.online_hosts() => ("LAUNCH starts your game and waits for your friend.".to_owned(), GOOD),
+        None => (format!("LAUNCH starts your game and joins {}.", ch.online_peer.trim()), GOOD),
+    };
+    c.text(&sub, [76, 90, 1000, 18], 12, 400, sub_col, LINE);
+    c.line_argb(76, 114, 1076, 114, 1.0, HAIRLINE_ARGB);
+
+    let has_progress = s.progress.is_some();
+    for (n, w) in WIDGETS.iter().enumerate() {
+        if w.scope != Scope::Tab(Tab::Online) {
+            continue;
+        }
+        let on = usable(w.what, ch, has_progress);
+        let hot = s.hot == Some(n);
+        match w.kind {
+            Kind::Dropdown => {
+                let (all, at) = values_for(w.what, s);
+                let val = all.get(at).map_or("", String::as_str);
+                let open = s.open_dropdown.as_ref().is_some_and(|d| d.what == w.what);
+                draw_row_dropdown(c, w, val, on, hot, open);
+            }
+            Kind::Button => draw_button(c, w, s, on, hot),
+            _ => {}
+        }
+    }
+
+    // The fields (the EDIT controls sit inside these boxes).
+    let joining = ch.online_on() && !ch.online_hosts();
+    c.text("YOUR NAME", [76, 234, 560, 18], 10, 700, DIM, LINE);
+    c.slate_panel([76, 256, 560, 40], INPUT_BG_ARGB, BORDER_CRISP_ARGB);
+    c.text(
+        if joining { "HOST'S ADDRESS (JOIN)" } else { "HOST'S ADDRESS (only to join)" },
+        [76, 310, 400, 18],
+        10,
+        700,
+        if joining { DIM } else { FAINT },
+        LINE,
+    );
+    let peer_border = if joining && ch.online_peer.trim().is_empty() { 0xff00_0000 | AMBER } else { BORDER_CRISP_ARGB };
+    c.slate_panel([76, 332, 400, 40], INPUT_BG_ARGB, peer_border);
+    c.text("UDP PORT", [492, 310, 144, 18], 10, 700, DIM, LINE);
+    let port_border =
+        if crate::choices::online_port(&ch.online_port).is_none() { 0xff00_0000 | AMBER } else { BORDER_CRISP_ARGB };
+    c.slate_panel([492, 332, 144, 40], INPUT_BG_ARGB, port_border);
+
+    // What the last online run did.
+    let last = online_last_line();
+    c.text("LAST ONLINE RUN", [76, 444, 560, 18], 10, 700, FAINT, LINE);
+    c.text(
+        last.as_deref().unwrap_or("No online run yet."),
+        [76, 464, 560, 92],
+        11,
+        400,
+        SUBTEXT,
+        DT_WORDBREAK | DT_END_ELLIPSIS,
+    );
+
+    // How to play: the right column.
+    let panel = [676, 128, 400, 424];
+    c.slate_panel(panel, PANEL_BG_ARGB, HAIRLINE_ARGB);
+    let (x, w) = (panel[0] + 18, panel[2] - 36);
+    c.fill_rect_argb([x, panel[1] + 20, 2, 12], 0xff00_0000 | ACCENT);
+    c.text("HOW TO PLAY TOGETHER", [x + 8, panel[1] + 16, w - 8, 20], 10, 700, ACCENT, LINE);
+    let port = crate::choices::online_port(&ch.online_port).unwrap_or(crate::choices::ONLINE_PORT);
+    let address = online_address().map_or_else(|| "not connected".to_owned(), |ip| format!("{ip}:{port}"));
+    c.text("THIS PC", [x, panel[1] + 46, w, 16], 10, 700, FAINT, LINE);
+    c.text(&address, [x, panel[1] + 62, w, 22], 14, 700, INK, LINE);
+    let steps = format!(
+        "1. Both of you: this launcher, your own copy of the game. The larp build may differ.\n\
+         2. One HOSTS and sends their address. Same house: the address above. Over the internet: \
+         forward UDP {port} on the host's router and send the public IP, or use a VPN such as \
+         Tailscale or ZeroTier and send that address.\n\
+         3. The other picks JOIN and types it. Both press LAUNCH.\n\
+         4. Each of you plays your own save (the one picked in Profiles, or with Y / triangle at the \
+         start screen): the story is your own, the host's clock and weather are shared.\n\
+         In game: {} opens the co-op menu (status, teleport to your friend).",
+        ch.online_key_name()
+    );
+    c.text(&steps, [x, panel[1] + 96, w, panel[3] - 110], 11, 400, SUBTEXT, DT_WORDBREAK | DT_END_ELLIPSIS);
+}
+
+/// This PC's address on its network, looked up once a launcher run.
+fn online_address() -> Option<std::net::IpAddr> {
+    static FOUND: OnceLock<Option<std::net::IpAddr>> = OnceLock::new();
+    *FOUND.get_or_init(crate::coop::lan_address)
+}
+
+/// The last line of co-op's log, read again at most every 2 seconds.
+fn online_last_line() -> Option<String> {
+    static LAST: Mutex<Option<(std::time::Instant, Option<String>)>> = Mutex::new(None);
+    let mut last = LAST.lock().ok()?;
+    if let Some((at, line)) = last.as_ref()
+        && at.elapsed() < std::time::Duration::from_secs(2)
+    {
+        return line.clone();
+    }
+    let line = home().ok().and_then(|h| crate::coop::last_log_line(&h)).map(|l| match l.find("coop:") {
+        Some(i) => l[i + 5..].trim().to_owned(),
+        None => l,
+    });
+    *last = Some((std::time::Instant::now(), line.clone()));
+    line
+}
+
+/// Puts `text` on the clipboard.
+fn copy_to_clipboard(window: HWND, text: &str) -> bool {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+    use windows_sys::Win32::Foundation::GlobalFree;
+    use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    let wide = wide(text);
+    // SAFETY: the clipboard opened for our window; a global block of the text's size,
+    // handed to the system on success.
+    unsafe {
+        if OpenClipboard(window) == 0 {
+            return false;
+        }
+        EmptyClipboard();
+        let block = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
+        let mut ok = false;
+        if !block.is_null() {
+            let at = GlobalLock(block) as *mut u16;
+            if !at.is_null() {
+                std::ptr::copy_nonoverlapping(wide.as_ptr(), at, wide.len());
+                GlobalUnlock(block);
+                ok = !SetClipboardData(CF_UNICODETEXT, block as _).is_null();
+            }
+            if !ok {
+                GlobalFree(block);
+            }
+        }
+        CloseClipboard();
+        ok
+    }
+}
+
 fn draw_bottom_dock(c: &Canvas, s: &State) {
     c.fill_rect_argb([0, DOCK_Y, WIDTH, DOCK_H], DOCK_BAR_ARGB);
     c.line_argb(0, DOCK_Y, WIDTH, DOCK_Y, 1.0, HAIRLINE_ARGB);
@@ -2433,6 +2621,10 @@ fn draw(c: &Canvas, s: &State) {
             draw_mods(c, s);
             draw_bottom_dock(c, s);
         }
+        Tab::Online => {
+            draw_online(c, s);
+            draw_bottom_dock(c, s);
+        }
     }
 
     draw_top_bar(c, s);
@@ -2489,6 +2681,12 @@ fn sync_edits(window: HWND, tab: Tab, sub: SettingsSub) {
         }
         if !extra.is_null() {
             ShowWindow(extra, if tab == Tab::Settings && sub == SettingsSub::Engine { SW_SHOW } else { SW_HIDE });
+        }
+        for id in [ONLINE_NAME, ONLINE_PEER, ONLINE_PORT] {
+            let edit = GetDlgItem(window, id);
+            if !edit.is_null() {
+                ShowWindow(edit, if tab == Tab::Online { SW_SHOW } else { SW_HIDE });
+            }
         }
     }
 }
@@ -2614,9 +2812,13 @@ pub(super) fn done(window: HWND, code: u32, job: Job) {
 
 fn chosen(window: HWND) -> Choices {
     let (exe, extra) = (text(window, EXE), text(window, EXTRA));
+    let (name, peer, port) = (text(window, ONLINE_NAME), text(window, ONLINE_PEER), text(window, ONLINE_PORT));
     with(|s| {
         s.choices.exe = exe.trim().trim_matches('"').to_owned();
         s.choices.extra = extra.trim().to_owned();
+        s.choices.online_name = crate::choices::online_name(&name);
+        s.choices.online_peer = peer.trim().to_owned();
+        s.choices.online_port = port.trim().to_owned();
         s.choices.clone()
     })
     .unwrap_or_default()
@@ -2625,6 +2827,9 @@ fn chosen(window: HWND) -> Choices {
 fn show(window: HWND, c: Choices) {
     set_text(window, EXE, &c.exe);
     set_text(window, EXTRA, &c.extra);
+    set_text(window, ONLINE_NAME, &c.online_name);
+    set_text(window, ONLINE_PEER, &c.online_peer);
+    set_text(window, ONLINE_PORT, &c.online_port);
     with(|s| s.choices = c);
     again(window);
 }
@@ -3692,6 +3897,33 @@ fn act(window: HWND, what: What) {
         What::ProfileEditSave => return edit_save(window),
         What::ProfileReplay => return replay_mission(window),
         What::ModAdd => return add_mod(window),
+        What::OnlineCopy => {
+            let port = with(|s| crate::choices::online_port(&s.choices.online_port).unwrap_or(crate::choices::ONLINE_PORT).to_owned())
+                .unwrap_or_else(|| crate::choices::ONLINE_PORT.to_owned());
+            match crate::coop::lan_address() {
+                Some(ip) => {
+                    let text = format!("{ip}:{port}");
+                    if copy_to_clipboard(window, &text) {
+                        status(window, &format!("Copied {text}: send it to the friend who joins."));
+                    } else {
+                        say(window, &format!("Your address is {text} (it could not be copied)."));
+                    }
+                }
+                None => say(window, "No network address found: is this PC connected?"),
+            }
+            return;
+        }
+        What::OnlineLog => {
+            if let Result::Ok(h) = home() {
+                let log = h.join("logs").join("coop.log");
+                if log.is_file() {
+                    shell_open(window, &log.to_string_lossy());
+                } else {
+                    say(window, "No co-op log yet: it is written by the first online run (logs\\coop.log).");
+                }
+            }
+            return;
+        }
         What::ModFolder => {
             if let Result::Ok(h) = home() {
                 let dir = crate::modlist::mods_dir(&h);
@@ -4113,9 +4345,27 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             }
         }
         WM_COMMAND if (w >> 16) as u32 == EN_CHANGE => {
-            if (w & 0xffff) as i32 == EXE {
-                let exe = text(window, EXE);
-                with(|s| s.choices.exe = exe.trim().trim_matches('"').to_owned());
+            match (w & 0xffff) as i32 {
+                EXE => {
+                    let exe = text(window, EXE);
+                    with(|s| s.choices.exe = exe.trim().trim_matches('"').to_owned());
+                }
+                ONLINE_NAME => {
+                    let name = crate::choices::online_name(&text(window, ONLINE_NAME));
+                    with(|s| s.choices.online_name = name);
+                    again(window);
+                }
+                ONLINE_PEER => {
+                    let peer = text(window, ONLINE_PEER).trim().to_owned();
+                    with(|s| s.choices.online_peer = peer);
+                    again(window);
+                }
+                ONLINE_PORT => {
+                    let port = text(window, ONLINE_PORT).trim().to_owned();
+                    with(|s| s.choices.online_port = port);
+                    again(window);
+                }
+                _ => {}
             }
             0
         }
@@ -4250,6 +4500,9 @@ fn edits(window: HWND) {
     for (id, [x, y, w, h], size, hint) in [
         (EXE, [272, 126, 708, 18], 13, "...\\game_scarlett_master.exe"),
         (EXTRA, [710, 327, 396, 18], 13, "LARP_NAME=value; LARP_OTHER=value"),
+        (ONLINE_NAME, [88, 267, 536, 18], 13, "Your name in game (16 letters at most)"),
+        (ONLINE_PEER, [88, 343, 372, 18], 13, "The host's address, e.g. 192.168.1.20 or 100.64.0.7"),
+        (ONLINE_PORT, [504, 343, 120, 18], 13, "7790"),
     ] {
         // SAFETY: a control in our window, with a font for the process's life.
         unsafe {

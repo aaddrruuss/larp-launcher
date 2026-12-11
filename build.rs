@@ -88,4 +88,38 @@ fn main() {
     let icon_res = out.join("icon.res");
     write_icon_res(&manifest.join("assets").join("icon.ico"), &icon_res);
     println!("cargo:rustc-link-arg-bins={}", icon_res.display());
+    build_coop(&manifest, &out);
+}
+
+/// Builds the Online page's mod (`coop/`, a crate of its own) in its own target folder,
+/// always as release (it runs inside the game), and leaves `larp-coop.dll` in `OUT_DIR`
+/// for `src/coop.rs` to carry.
+fn build_coop(manifest: &Path, out: &Path) {
+    let crate_dir = manifest.join("coop");
+    println!("cargo:rerun-if-changed=coop/src");
+    println!("cargo:rerun-if-changed=coop/data");
+    println!("cargo:rerun-if-changed=coop/Cargo.toml");
+    println!("cargo:rerun-if-changed=coop/build.rs");
+    let target_dir = crate_dir.join("target");
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut cmd = std::process::Command::new(cargo);
+    cmd.arg("build")
+        .arg("--release")
+        .arg("--lib")
+        .arg("--manifest-path")
+        .arg(crate_dir.join("Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&target_dir)
+        // The outer build's settings are for the launcher, not for this crate.
+        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("CARGO_BUILD_TARGET")
+        .env_remove("CARGO_PROFILE_RELEASE_PANIC");
+    if let Ok(flags) = std::env::var("CARGO_ENCODED_RUSTFLAGS") {
+        // As the outer build has them (`--remap-path-prefix` for a release).
+        cmd.env("CARGO_ENCODED_RUSTFLAGS", flags);
+    }
+    let status = cmd.status().unwrap_or_else(|e| panic!("building coop/: {e}"));
+    assert!(status.success(), "building coop/ (the Online mod) failed");
+    let dll = target_dir.join("release").join("larp_coop.dll");
+    std::fs::copy(&dll, out.join("larp-coop.dll")).unwrap_or_else(|e| panic!("copying {}: {e}", dll.display()));
 }

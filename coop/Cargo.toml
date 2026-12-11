@@ -1,0 +1,48 @@
+[package]
+name = "larp-coop"
+description = "Online co-op for larp as a mod DLL (larp loads it from bin\\mods). Ported from jaxe-coop (GPL-3.0-or-later)."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Built on its own (not a member of the launcher's package): the launcher's
+# build.rs builds it into its own target folder and embeds the DLL.
+[workspace]
+
+[lib]
+name = "larp_coop"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinSock",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Threading",
+    "Win32_System_LibraryLoader",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemServices",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_Graphics_Gdi",
+] }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+# The game's process must survive a panic of co-op: the tick catches unwinds.
+panic = "unwind"

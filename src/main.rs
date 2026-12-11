@@ -8,6 +8,7 @@
 
 mod bonus;
 mod choices;
+mod coop;
 mod gpu;
 mod ini;
 mod json;
@@ -327,6 +328,10 @@ fn job_env(job: Job, c: &Choices, home: &Path) -> BTreeMap<String, String> {
     if job == Job::Preload {
         env.insert("LARP_PRELOAD".into(), "1".into());
     }
+    // Online (the co-op mod): only for a run that plays.
+    if job == Job::Play {
+        env.extend(coop::env(c, home));
+    }
     env
 }
 
@@ -446,6 +451,11 @@ fn one(job: Job, step: usize, steps: usize, c: &Choices, window: HWND) -> Result
         Job::Play => logs.join("play.log"),
     };
     let err_path = log_path.with_extension("log.err");
+    let online = job == Job::Play && c.online_on();
+    if online && let Some(problem) = c.online_problem() {
+        anyhow::bail!("{problem}");
+    }
+    coop::prepare(&home, online)?;
     let env = job_env(job, c, &home);
     let mut cmd = play_command(c, game, &env, &home);
     cmd.stdin(Stdio::null())

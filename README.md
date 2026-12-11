@@ -26,6 +26,11 @@ It sets larp's start options (display, upscaling, engine switches, game options)
   - **Load order**: move a mod up or down. larp loads mods in file-name order, so the enabled ones get a `01-`, `02-`, … prefix.
   - **Add** a mod. Files beside it with the same name, such as its `.ini`, are copied too.
   - **Remove** a mod (to the Recycle Bin), and open its **settings** file.
+- **Online** (two players, experimental): one player **hosts**, the other **joins** the host's address. Each needs only this launcher and their own copy of the game; the larp builds may differ. Pick the mode, your name, the host's address and the UDP port (7790 by default), then LAUNCH.
+  - It is a mod, `larp-coop.dll`, carried inside the launcher: an online run puts it in `bin\mods\` and any other run takes it out, so larp is never changed. It needs **Load mods folder** on.
+  - Each player keeps their own save and story (the one picked in Profiles, or with Y / triangle at the start screen); the other player is shown in your world, and the guest takes the host's clock and weather. F11 in game opens the co-op menu (the key can be changed on the Online page: larp already uses F5 to F10).
+  - Over the internet the host forwards the UDP port on their router, or both use a VPN such as Tailscale or ZeroTier. What the mod did goes to `logs\coop.log`.
+  - The mod (`coop/`) is ported from [jaxe](https://github.com/JaxeMaster/Jaxe)'s `jaxe-coop` (GPL-3.0-or-later), with a host of its own: it finds the game in larp's process, hooks it and reads its TLS index without help from larp. Its addresses are for the game's build 1.0.2.1.
 - **Portable**: everything stays beside the executable (`launcher.txt`, `logs\`, `cache\`, `data\`). Nothing is written to `%LOCALAPPDATA%`, and the launcher never goes online by itself (only APPLY BONUS SUPPORT, when pressed, downloads larp's source).
 
 ## Getting started (with a normal larp install)
