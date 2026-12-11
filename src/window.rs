@@ -3572,7 +3572,7 @@ fn edit_controls_ini(window: HWND) {
     status(window, "controls.ini opened in Notepad.");
 }
 
-/// Whether bin\larp.exe reads `LARP_OWNED` (a scan of the file, kept until
+/// Whether bin\larp.exe has bonus support (a scan of the file, kept until
 /// its size or time changes).
 fn bonus_support() -> bool {
     static SEEN: Mutex<Option<(u64, std::time::SystemTime, bool)>> = Mutex::new(None);

@@ -109,9 +109,11 @@ extern "system" fn license_for_durables_async(
 }
 "#;
 
-/// Whether a larp.exe reads `LARP_OWNED` (every build with bonus support does).
+/// Whether a larp.exe has bonus support: its log line for a durable's
+/// licence (larp's own says "durable not owned"). Not `LARP_OWNED`, which
+/// larp's `LARP_OWNED_SLAB` holds too.
 pub fn supported(exe: &Path) -> bool {
-    std::fs::read(exe).is_ok_and(|b| contains(&b, b"LARP_OWNED"))
+    std::fs::read(exe).is_ok_and(|b| contains(&b, b"store: durable licence asked"))
 }
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
