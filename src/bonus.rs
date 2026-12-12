@@ -198,10 +198,10 @@ pub fn apply(home: &Path, step: &dyn Fn(&str)) -> Result<String, String> {
 
 fn larp_running() -> bool {
     Command::new("tasklist.exe")
-        .args(["/FI", "IMAGENAME eq larp.exe", "/NH"])
+        .args(["/FI", &format!("IMAGENAME eq {}", crate::port::process_name()), "/NH"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains("larp.exe"))
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains(crate::port::process_name()))
 }
 
 /// BUILD.txt `Repo: <url>`.

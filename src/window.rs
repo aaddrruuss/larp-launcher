@@ -660,6 +660,9 @@ fn generators(c: &Choices, dittosr: bool) -> Vec<(&'static str, &'static str, &'
     if c.nvidia {
         out.extend([("dlss", "2x", "DLSS FG (2x)"), ("dlss", "3x", "DLSS FG (3x)"), ("dlss", "4x", "DLSS FG (4x)")]);
     }
+    // VODKA has no MVFG or DittoSR (crate::port).
+    let exe = crate::larp_exe();
+    out.retain(|(g, _, _)| crate::port::has_generator(&exe, g));
     out
 }
 
