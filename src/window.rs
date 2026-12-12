@@ -213,6 +213,7 @@ enum What {
     Cap,
     DisplayMode,
     Console,
+    Tune,
     // Settings -> Upscaling & Quality
     Fsr,
     FsrVersion,
@@ -275,6 +276,9 @@ enum What {
     ModToggle,
     ModConfig,
     ModRemove,
+    // Kerosene (local build, not in git)
+    Kerosene,
+    KeroseneKey,
     // Online tab
     OnlineMode,
     OnlineKey,
@@ -364,6 +368,7 @@ const WIDGETS: &[Widget] = &[
     disp_row(What::Cap, Kind::Dropdown, "Frame rate", 222, "Frames a second the game aims for: 30, 40, 60 or Unlimited (options.ini frame_rate and LARP_FRAME_RATE; Unlimited is larp's top cap, 1000). The game's own is 30; wins over the F10 menu's. Above 60 the game's clock steps faster than it was made for: if physics or animations look wrong, go back to 60."),
     disp_row(What::DisplayMode, Kind::Dropdown, "Display mode", 280, "Window, borderless fullscreen or exclusive fullscreen at start (LARP_DISPLAY_MODE). Alt+Enter switches in game."),
     disp_row(What::Console, Kind::Dropdown, "Console target", 338, "The console the game believes it runs on (--console): Series X renders more, Series S less (and looks worse)."),
+    button(What::Tune, Scope::Settings(SettingsSub::Display), "TUNE FOR THE FRAME RATE (BENCHMARK)", [260, 400, 856, 36], "Finds the most world detail that holds the Frame rate above (30, 40 or 60; Unlimited aims for 60) on this PC: the game starts and closes by itself up to 6 times (about 4 minutes each), presses through to your active profile's newest save and turns the camera, uncapped. It lowers draw distance, grass, small objects, then sun shadows and reflections; resolution, upscaler and frame generation stay as you set them. Your saves are copied first and put back after. Close the game first."),
     // --- Settings -> Upscaling & Quality ---
     upsc_row(What::Fsr, Kind::Dropdown, "Upscaler tier", 104, "Render size while the upscaler runs (settings.ini upscaler_mode), or the game's own upscaler (two thirds of the output). Lower tiers ease the card."),
     upsc_row(What::FsrVersion, Kind::Dropdown, "Upscaler engine", 158, "AMD FSR 4, FSR 3.1 (LARP_FSR_VERSION=3: RDNA 3 has no FP8, FSR 4 costs it 2-3 ms a frame), DittoSR when installed, or NVIDIA DLSS on NVIDIA cards."),
@@ -425,6 +430,9 @@ const WIDGETS: &[Widget] = &[
     button(What::ModToggle, Scope::Tab(Tab::Mods), "ON / OFF", [756, 493, 96, 36], "Turns the selected mod on or off (off: moved to mods\\disabled\\, which larp does not load)."),
     button(What::ModConfig, Scope::Tab(Tab::Mods), "SETTINGS", [860, 493, 100, 36], "Opens the selected mod's settings file (its .ini / .json / .txt; the TV mod: its channels)."),
     button(What::ModRemove, Scope::Tab(Tab::Mods), "REMOVE", [968, 493, 96, 36], "Sends the selected mod and its files to the Recycle Bin."),
+    // Kerosene (local build, not in git)
+    Widget { what: What::Kerosene, scope: Scope::Tab(Tab::Mods), kind: Kind::Switch, label: "Kerosene mod menu", help: "Kerosene, the story-mode menu (built here from ACDevkit/Kerosene and ACDevkit/vicehook). On: ViceHook.dll and Kerosene.asi go into mods\\, its data into mods\\Kerosene\\. Off: the two files come out; your Kerosene settings, outfits and bookmarks stay. Needs Load mods folder on. On a pad: RB + d-pad left.", at: [76, 392, 488, 48] },
+    Widget { what: What::KeroseneKey, scope: Scope::Tab(Tab::Mods), kind: Kind::Dropdown, label: "Kerosene menu key", help: "The key that opens and closes Kerosene's menu (menu_key in mods\\Kerosene\\settings.ini). larp keeps F2 and F5 to F10, so they are not offered. Also changeable in game: Settings > Hotkeys.", at: [588, 392, 488, 48] },
     // --- Online tab ---
     Widget { what: What::OnlineMode, scope: Scope::Tab(Tab::Online), kind: Kind::Dropdown, label: "Online mode", help: "Off: larp runs alone (the co-op mod is taken out of bin\\mods). Host: your game waits for a friend on the UDP port. Join: your game connects to the host's address.", at: [76, 124, 560, 48] },
     Widget { what: What::OnlineKey, scope: Scope::Tab(Tab::Online), kind: Kind::Dropdown, label: "Co-op menu key", help: "The key that opens the co-op menu in game (status, your friend, teleport to them). larp already uses F5 to F10 (F7: first person), so F11 is the default. Each player picks their own.", at: [76, 174, 560, 48] },
@@ -433,7 +441,7 @@ const WIDGETS: &[Widget] = &[
 ];
 
 // Mods list geometry inside Tab::Mods (as the profiles list).
-const MOD_VISIBLE_ROWS: usize = 5;
+const MOD_VISIBLE_ROWS: usize = 4; // Kerosene: was 5, its row sits below
 
 /// Decoded GDI+ bitmaps kept for the process's life.
 struct Assets {
@@ -675,6 +683,9 @@ fn values_for(what: What, s: &State) -> (Vec<String>, usize) {
     if what == What::OnlineKey {
         return from(&ONLINE_KEYS, c.online_key);
     }
+    if what == What::KeroseneKey {
+        return from(&crate::kerosene::KEYS, crate::kerosene::KEY.load(Ordering::Acquire));
+    }
     let with_custom = |mut names: Vec<String>, at: Option<usize>, now: &str| match at {
         Some(at) => (names, at),
         None => {
@@ -793,6 +804,19 @@ fn choose_for(what: What, at: usize, s: &mut State) {
         };
         return;
     }
+    if what == What::KeroseneKey {
+        let Result::Ok(h) = home() else { return };
+        let at = at.min(crate::kerosene::KEYS.len() - 1);
+        let key = crate::kerosene::key_name(at);
+        s.status = match crate::kerosene::set_key(&h, at) {
+            Result::Ok(()) if key.eq_ignore_ascii_case(c.online_key_name()) => {
+                format!("Kerosene's menu: {key}. The co-op menu is on {key} too: both open.")
+            }
+            Result::Ok(()) => format!("Kerosene's menu opens and closes with {key}."),
+            Err(e) => format!("Could not set Kerosene's key: {e}"),
+        };
+        return;
+    }
     if what == What::OnlineKey {
         c.online_key = at.min(ONLINE_KEYS.len() - 1);
         let key = ONLINE_KEYS[c.online_key];
@@ -905,6 +929,7 @@ fn switch_of(what: What, c: &Choices) -> Option<bool> {
         What::SkipIntro => c.skip_intro,
         What::PerfOverlay => c.perf_overlay,
         What::DsTriggers => c.ds_triggers,
+        What::Kerosene => crate::kerosene::ON.load(Ordering::Acquire),
         _ => return None,
     })
 }
@@ -950,7 +975,8 @@ fn usable(what: What, c: &Choices, has_progress: bool) -> bool {
         What::ProfileRename | What::ProfileDelete => !busy && !profiles::is_default_name(&c.save_profile),
         What::HomePlay | What::DockPlay => !busy || has_progress,
         What::OnlineMode | What::OnlineKey => !busy,
-        What::Warm | What::ClearCaches | What::ZipLogs => !busy,
+        What::Kerosene | What::KeroseneKey => !busy && crate::kerosene::READY.load(Ordering::Acquire),
+        What::Warm | What::ClearCaches | What::ZipLogs | What::Tune => !busy,
         What::ModUp | What::ModDown | What::ModToggle | What::ModConfig | What::ModRemove => {
             with_mods_selection(what)
         }
@@ -1892,7 +1918,7 @@ fn draw_settings(c: &Canvas, s: &State) {
             c.text("Output size, HDR, frame rate, display mode & console", [560, 62, 556, 22], 11, 400, DIM, LINE | DT_RIGHT);
             c.line_argb(260, 94, 1116, 94, 1.0, HAIRLINE_ARGB);
 
-            let info_box = [260, 424, 856, 118];
+            let info_box = [260, 444, 856, 104];
             c.slate_panel(info_box, PANEL_BG_ARGB, HAIRLINE_ARGB);
             c.fill_rect_argb([info_box[0], info_box[1], 2, info_box[3]], 0xff00_0000 | ACCENT);
             c.text("ACTIVE OUTPUT SUMMARY", [info_box[0] + 16, info_box[1] + 12, 300, 16], 10, 700, DIM, LINE);
@@ -2378,7 +2404,7 @@ fn draw_mods(c: &Canvas, s: &State) {
             (s.mod_scroll + visible).min(s.mods.len()),
             s.mods.len()
         );
-        c.text(&hint, [76, 446, 1000, 18], 11, 400, DIM, LINE | DT_CENTER);
+        c.text(&hint, [76, 372, 1000, 16], 11, 400, DIM, LINE | DT_CENTER);
     }
 
     let bar = [76, 480, 1000, 62];
@@ -2397,8 +2423,28 @@ fn draw_mods(c: &Canvas, s: &State) {
             continue;
         }
         let on = usable(w.what, &s.choices, has_progress);
-        draw_button(c, w, s, on, s.hot == Some(n));
+        let hot = s.hot == Some(n);
+        // Kerosene (local build, not in git)
+        match w.kind {
+            Kind::Switch => draw_row_switch(c, w, switch_of(w.what, &s.choices).unwrap_or(false), on, hot),
+            Kind::Dropdown => {
+                let (all, at) = values_for(w.what, s);
+                let val = all.get(at).map_or("", String::as_str);
+                let open = s.open_dropdown.as_ref().is_some_and(|d| d.what == w.what);
+                draw_row_dropdown(c, w, val, on, hot, open);
+            }
+            _ => draw_button(c, w, s, on, hot),
+        }
     }
+    let (k_line, k_col) = if !crate::kerosene::READY.load(Ordering::Acquire) {
+        ("Kerosene: local build not found in kerosene\\ (ViceHook.dll, Kerosene.asi, data\\)".to_owned(), AMBER)
+    } else if crate::kerosene::ON.load(Ordering::Acquire) {
+        let key = crate::kerosene::key_name(crate::kerosene::KEY.load(Ordering::Acquire));
+        (format!("Kerosene on \u{00b7} {key} opens and closes the menu in game \u{00b7} pad: RB + d-pad left"), GOOD)
+    } else {
+        ("Kerosene off \u{00b7} larp starts without it".to_owned(), DIM)
+    };
+    c.text(&k_line, [76, 446, 1000, 18], 11, 400, k_col, LINE | DT_CENTER);
 }
 
 /// The Online page: the mode, the name, the host's address and port, and how to play.
@@ -3030,6 +3076,14 @@ fn pressed(window: HWND, n: usize, back: bool) {
             again(window);
             return;
         }
+        Kind::Switch if w.what == What::Kerosene => {
+            with(|s| {
+                s.selected = Some(n);
+                s.open_dropdown = None;
+            });
+            toggle_kerosene(window);
+            return;
+        }
         Kind::Switch => {
             with(|s| {
                 s.selected = Some(n);
@@ -3080,8 +3134,33 @@ fn open_logs_folder(window: HWND) {
     open_folder_in_explorer(window, &logs, "logs");
 }
 
+/// Kerosene (local build, not in git): on or off.
+fn toggle_kerosene(window: HWND) {
+    let Result::Ok(h) = home() else { return };
+    let on = !crate::kerosene::enabled(&h);
+    match crate::kerosene::set_enabled(&h, on) {
+        Result::Ok(()) if on => {
+            let key = crate::kerosene::key_name(crate::kerosene::KEY.load(Ordering::Acquire));
+            let mods_off = with(|s| !s.choices.mods).unwrap_or(false);
+            if mods_off {
+                status(window, "Kerosene on, but Load mods folder is off (Settings \u{203a} Engine & Memory): larp will not load it.");
+            } else {
+                status(window, &format!("Kerosene on: {key} opens and closes the menu at the next start."));
+            }
+        }
+        Result::Ok(()) => status(window, "Kerosene off: larp starts without it."),
+        Err(e) => say(window, &format!("Kerosene: {e}")),
+    }
+    refresh_mods(window);
+}
+
 fn refresh_mods(window: HWND) {
-    let list = home().map(|h| crate::modlist::list(&h)).unwrap_or_default();
+    let mut list = home().map(|h| crate::modlist::list(&h)).unwrap_or_default();
+    // Kerosene (local build, not in git): its files have their own switch.
+    list.retain(|m| !crate::kerosene::is_own_file(&m.file));
+    if let Result::Ok(h) = home() {
+        crate::kerosene::refresh(&h);
+    }
     with(|s| {
         let keep = s.mod_selected.and_then(|i| s.mods.get(i)).map(|m| m.name.to_ascii_lowercase());
         s.mods = list;
@@ -4024,6 +4103,28 @@ fn act(window: HWND, what: What) {
             return;
         }
         What::Warm => vec![Job::Preload],
+        What::Tune => {
+            if BUSY.load(Ordering::Acquire) {
+                return;
+            }
+            let cap = with(|s| s.choices.cap.clone()).unwrap_or_default();
+            let target = match cap.trim().parse::<u32>() {
+                Result::Ok(v) if (20..=240).contains(&v) => v,
+                _ => 60,
+            };
+            let text = format!(
+                "BENCHMARK: this runs the game as a test, not to play.\n\nThe game starts and closes by itself up to 6 times (about 4 minutes each, so up to 25 minutes). Each time it presses through the start screens, loads your active save profile's newest save and turns the camera, to find the most world detail that holds {target} fps on this PC.\n\nResolution, upscaler and frame generation stay as you set them; only draw distance, grass, small objects, sun shadows and reflections may go down. The frame rate cap becomes {target}. Your saves are copied first and put back afterwards.\n\nDo not touch the mouse or pad while it runs. LAUNCH (Cancel) stops it.\n\nStart?"
+            );
+            // SAFETY: a Yes/No box over our window.
+            let go = unsafe {
+                MessageBoxW(window, wide(&text).as_ptr(), wide("LARP Launcher - Tune for the frame rate").as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2)
+            } == IDYES;
+            if !go {
+                return;
+            }
+            *crate::tune::TARGET.lock().unwrap_or_else(|e| e.into_inner()) = target;
+            vec![Job::Tune]
+        }
         w if is_play(w) && with(|s| s.progress.is_some()).unwrap_or(false) => {
             cancel();
             status(window, "Cancelling...");
@@ -4460,7 +4561,15 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
                 ShowWindow(window, SW_SHOW);
                 SetForegroundWindow(window);
             }
+            let tune = l == Job::Tune as LPARAM;
+            if tune && code == 0
+                && let Some(report) = crate::tune::REPORT.lock().ok().and_then(|mut r| r.take())
+            {
+                // SAFETY: NUL-terminated texts.
+                unsafe { MessageBoxW(window, wide(&report).as_ptr(), wide("LARP Launcher - Tune result").as_ptr(), MB_OK | MB_ICONINFORMATION) };
+            }
             match code {
+                0 if tune => status(window, "Tune done: the result is in logs\\tune-<time>.txt."),
                 0 => status(window, if play { "The game has ended." } else { "Pipelines preloaded." }),
                 CANCELLED_CODE => status(window, "Cancelled."),
                 u32::MAX => status(window, "Not started."),
