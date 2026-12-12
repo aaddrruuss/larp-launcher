@@ -12,6 +12,7 @@ mod coop;
 mod gpu;
 mod ini;
 mod json;
+mod kerosene; // local build, not in git
 mod mission_replay;
 mod modlist;
 mod pagefile;
@@ -24,6 +25,7 @@ mod quality;
 mod save_editor;
 mod save_garage_bundle;
 mod sha256;
+mod tune;
 mod window;
 
 use std::collections::BTreeMap;
@@ -112,6 +114,8 @@ enum Job {
     /// earlier runs listed, saves them and leaves before the menu.
     Preload,
     Play,
+    /// Runs of the game measuring its frame rate at less detail each time (`tune`).
+    Tune,
 }
 
 impl Job {
@@ -119,6 +123,7 @@ impl Job {
         match self {
             Job::Preload => "Preloading pipelines",
             Job::Play => "The game",
+            Job::Tune => "Tuning for a frame rate",
         }
     }
 }
@@ -438,6 +443,9 @@ fn start(window: HWND, jobs: Vec<Job>, c: Choices) {
 }
 
 fn one(job: Job, step: usize, steps: usize, c: &Choices, window: HWND) -> Result<u32> {
+    if job == Job::Tune {
+        return tune::run(c, window);
+    }
     let game = Path::new(&c.exe);
     anyhow::ensure!(game.is_file(), "The game's executable was not found.");
     let exe = larp_exe();
@@ -451,7 +459,7 @@ fn one(job: Job, step: usize, steps: usize, c: &Choices, window: HWND) -> Result
     let log_path = match job {
         Job::Preload => logs.join("preload.log"),
         Job::Play if c.log => logs.join(format!("play-{stamp}.log")),
-        Job::Play => logs.join("play.log"),
+        Job::Play | Job::Tune => logs.join("play.log"),
     };
     let err_path = log_path.with_extension("log.err");
     let online = job == Job::Play && c.online_on();
