@@ -15,6 +15,7 @@ mod json;
 mod mission_replay;
 mod modlist;
 mod pagefile;
+mod port;
 mod editor_dialog;
 mod profile_dialog;
 mod profiles;
@@ -142,7 +143,7 @@ fn bin() -> PathBuf {
 }
 
 fn larp_exe() -> PathBuf {
-    bin().join("larp.exe")
+    port::exe_in(&bin())
 }
 
 /// `data\<TitleId>`: the title's, else the first one with a settings file.
@@ -328,6 +329,8 @@ fn job_env(job: Job, c: &Choices, home: &Path) -> BTreeMap<String, String> {
     if job == Job::Preload {
         env.insert("LARP_PRELOAD".into(), "1".into());
     }
+    // The layer's own needs (VODKA: the mods folder).
+    env.extend(port::env(home, &larp_exe()));
     // Online (the co-op mod): only for a run that plays.
     if job == Job::Play {
         env.extend(coop::env(c, home));
